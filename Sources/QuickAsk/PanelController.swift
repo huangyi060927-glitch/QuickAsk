@@ -109,11 +109,12 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// 先隐藏浮窗，再调系统框选截图；成功后把图放回草稿。
     func capture() {
-        guard !store.isStreaming else { return }
+        guard !store.isStreaming, !isCapturing else { return }
         if !CGPreflightScreenCaptureAccess() {
             let granted = CGRequestScreenCaptureAccess()
             if !granted {
-                store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制，允许 QuickAsk 后重试（首次开启可能需要重启 App）。"
+                store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制（或“屏幕与系统音频录制”），允许“随手问”后重试。"
+                if !panelIsVisible { show() }
                 return
             }
         }
@@ -127,7 +128,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
                     if let data {
                         self.store.addAttachment(data)
                     } else if !CGPreflightScreenCaptureAccess() {
-                        self.store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制，允许 QuickAsk 后重试。"
+                        self.store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制（或“屏幕与系统音频录制”），允许“随手问”后重试。"
                     }
                     self.isCapturing = false
                     self.show()

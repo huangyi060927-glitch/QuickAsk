@@ -10,6 +10,7 @@ public final class ChatStore: ObservableObject {
     @Published public var attachments: [Attachment] = []
     @Published public var isStreaming = false
     @Published public var notice: String?
+    @Published public var shortcutError: String?
     @Published public private(set) var hasKey = false
     @Published public var revision = 0
     @Published public var contextOmittedCount = 0

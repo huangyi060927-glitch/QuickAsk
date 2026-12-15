@@ -109,7 +109,7 @@ struct ChatView: View {
                     .frame(width: 26, height: 28)
             }
             .buttonStyle(.plain)
-            .help("关闭（⌥Space 可再次打开）")
+            .help("关闭（\(store.settings.hotKey.display) 可再次打开）")
         }
         .padding(.horizontal, 18)
         .frame(height: 52)
@@ -253,7 +253,7 @@ struct ChatView: View {
                     .foregroundStyle(Theme.blue)
             }
             Text("有什么可以帮你？").font(.system(size: 16, weight: .semibold))
-            Text("按 ⌥Space 随时唤起；截图和文字可以一起发送。")
+            Text("按 \(store.settings.hotKey.display) 随时唤起；截图和文字可以一起发送。")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
             Text("当前模型：\(store.settings.model)")
@@ -271,7 +271,7 @@ struct ChatView: View {
                     .foregroundStyle(Theme.blue)
             }
             Text("欢迎使用随手问").font(.system(size: 17, weight: .semibold))
-            Text("按 ⌥Space 随时唤起；截图和文字可以一起提问。")
+            Text("按 \(store.settings.hotKey.display) 随时唤起；截图和文字可以一起提问。")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
 
@@ -293,7 +293,7 @@ struct ChatView: View {
                 OnboardingStepRow(
                     number: 3,
                     title: "开始提问",
-                    detail: "按 ⌥Space 唤起浮窗，⌘↩ 发送；生成中可以停止。",
+                    detail: "按 \(store.settings.hotKey.display) 唤起浮窗，⌘↩ 发送；生成中可以停止。",
                     buttonTitle: nil,
                     buttonAction: nil
                 )
@@ -358,7 +358,7 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isStreaming)
-                .help("框选屏幕截图，可连续添加多张")
+                .help("框选屏幕截图（\(store.settings.captureHotKey.display)）；可连续添加多张")
 
                 Text("⌘↩ 发送 · \(store.settings.model)")
                     .font(.system(size: 11))

@@ -14,6 +14,8 @@ import Testing
         #expect(settings.saveHistory == true)
         #expect(settings.saveScreenshots == true)
         #expect(settings.contextBudgetTokens == 64_000)
+        #expect(settings.hotKey == .defaultToggle)
+        #expect(settings.captureHotKey == .defaultCapture)
     }
 
     @Test func roundTrip() throws {

@@ -7,12 +7,14 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private var hotKey: HotKey?
+    private var toggleHotKey: HotKey?
+    private var captureHotKey: HotKey?
     private var controller: PanelController!
     private var store: ChatStore!
     private var settingsWindow: NSWindow?
     private var ball: FloatingBallController?
     private var cancellables = Set<AnyCancellable>()
+    private var isRecordingHotKey = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = ChatStore()
@@ -29,13 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         setupMainMenu()
         setupStatusItem()
-        hotKey = HotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey)) { [weak self] in
-            self?.controller.toggle()
-        }
-        if let hotKey, hotKey.registrationStatus != noErr {
-            NSLog("QuickAsk hotkey registration failed: \(hotKey.registrationStatus)")
-            store.notice = "全局快捷键 ⌥Space 注册失败（可能已被其他 App 占用），请先用菜单栏图标或悬浮球打开。"
-        }
+        store.$settings
+            .map { [$0.hotKey, $0.captureHotKey] }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.registerHotKeys() }
+            .store(in: &cancellables)
 
         if store.settings.showFloatingBall { showBall() }
         store.$settings
@@ -70,6 +70,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         store?.persistNow()
+    }
+
+    // MARK: - Hot keys
+
+    private func registerHotKeys() {
+        toggleHotKey = nil
+        captureHotKey = nil
+        guard !isRecordingHotKey else { return }
+        var errors: [String] = []
+        let toggleConfig = store.settings.hotKey
+        let captureConfig = store.settings.captureHotKey
+
+        if toggleConfig.isValid {
+            let hotKey = HotKey(keyCode: toggleConfig.keyCode,
+                                modifiers: toggleConfig.modifiers,
+                                id: 1) { [weak self] in
+                self?.controller.toggle()
+            }
+            if hotKey.registrationStatus == noErr {
+                toggleHotKey = hotKey
+            } else {
+                errors.append("唤起快捷键 \(toggleConfig.display) 注册失败（可能已被其他 App 占用），请换一个组合。")
+            }
+        } else {
+            errors.append("唤起快捷键配置无效，请在设置中重新录制。")
+        }
+
+        if captureConfig.isValid {
+            if captureConfig.hasSameCombination(as: toggleConfig) {
+                errors.append("截图快捷键不能与唤起快捷键相同，请换一个组合。")
+            } else {
+                let hotKey = HotKey(keyCode: captureConfig.keyCode,
+                                    modifiers: captureConfig.modifiers,
+                                    id: 2) { [weak self] in
+                    self?.controller.capture()
+                }
+                if hotKey.registrationStatus == noErr {
+                    captureHotKey = hotKey
+                } else {
+                    errors.append("截图快捷键 \(captureConfig.display) 注册失败（可能已被其他 App 占用），请换一个组合。")
+                }
+            }
+        } else {
+            errors.append("截图快捷键配置无效，请在设置中重新录制。")
+        }
+
+        if let button = statusItem?.button {
+            button.toolTip = "QuickAsk · \(toggleConfig.display)"
+            button.setAccessibilityLabel("QuickAsk，唤起快捷键 \(toggleConfig.display)")
+        }
+
+        let previousError = store.shortcutError
+        let message = errors.isEmpty ? nil : errors.joined(separator: "\n")
+        store.shortcutError = message
+        if let message {
+            store.notice = message
+        } else if let previousError, store.notice == previousError {
+            store.notice = nil
+        }
+    }
+
+    private func setHotKeyRecording(_ recording: Bool) {
+        guard isRecordingHotKey != recording else { return }
+        isRecordingHotKey = recording
+        if recording {
+            toggleHotKey = nil
+            captureHotKey = nil
+        } else {
+            registerHotKeys()
+        }
     }
 
     // MARK: - Menu bar
@@ -108,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right.fill",
                                accessibilityDescription: "QuickAsk")
         button.image?.isTemplate = true
-        button.toolTip = "QuickAsk · ⌥Space"
+        button.toolTip = "QuickAsk"
         button.target = self
         button.action = #selector(statusItemClicked(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -124,8 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showStatusMenu() {
         let menu = NSMenu()
-        menu.addItem(menuItem("打开随手问", #selector(openAction)))
+        menu.addItem(menuItem("打开随手问（\(store.settings.hotKey.display)）", #selector(openAction)))
         menu.addItem(menuItem("新对话", #selector(newChatAction)))
+        menu.addItem(menuItem("截图提问（\(store.settings.captureHotKey.display)）", #selector(captureAction)))
         menu.addItem(.separator())
         menu.addItem(menuItem("设置…", #selector(settingsAction)))
         menu.addItem(.separator())
@@ -151,6 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.show()
     }
 
+    @objc private func captureAction() {
+        controller.capture()
+    }
+
     @objc private func settingsAction() {
         showSettings()
     }
@@ -163,7 +238,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings() {
         if settingsWindow == nil {
-            let hosting = NSHostingView(rootView: SettingsView(store: store))
+            let hosting = NSHostingView(rootView: SettingsView(
+                store: store,
+                onHotKeyRecordingChange: { [weak self] recording in
+                    self?.setHotKeyRecording(recording)
+                }
+            ))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 620),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered,

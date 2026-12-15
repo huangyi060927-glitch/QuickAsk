@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: ChatStore
+    var onHotKeyRecordingChange: (Bool) -> Void = { _ in }
     @State private var apiKey = ""
     @State private var savedMessage: String?
     @State private var saveFailed = false
@@ -12,6 +13,7 @@ struct SettingsView: View {
     @State private var testMessage: String?
     @State private var testFailed = false
     @State private var showClearHistoryConfirm = false
+    @State private var shortcutMessage: String?
 
     var body: some View {
         ScrollView {
@@ -147,15 +149,39 @@ struct SettingsView: View {
                     Spacer()
                 }
 
-                HStack {
-                    Text("全局快捷键：⌥Space（暂不支持修改）")
+                Divider()
+
+                Text("快捷键")
+                    .font(.system(size: 15, weight: .semibold))
+
+                HotKeyRecorder(title: "唤起浮窗",
+                               config: $store.settings.hotKey,
+                               otherConfig: store.settings.captureHotKey,
+                               defaults: .defaultToggle,
+                               onError: { shortcutMessage = $0 },
+                               onRecordingChanged: onHotKeyRecordingChange)
+                HotKeyRecorder(title: "截图提问",
+                               config: $store.settings.captureHotKey,
+                               otherConfig: store.settings.hotKey,
+                               defaults: .defaultCapture,
+                               onError: { shortcutMessage = $0 },
+                               onRecordingChanged: onHotKeyRecordingChange)
+
+                if let message = shortcutMessage ?? store.shortcutError {
+                    Text(message)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("其余设置会自动保存")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+
+                Text("点“录制”后按下新组合键，Esc 取消；至少需要 ⌥、⌃ 或 ⇧。修改后立即生效，若与其它 App 冲突会在这里提示。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("其余设置会自动保存")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
             .padding(20)
         }

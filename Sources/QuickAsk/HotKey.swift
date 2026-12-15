@@ -6,11 +6,12 @@ final class HotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     private let onPressed: () -> Void
-    private let id = EventHotKeyID(signature: OSType(0x51554153), id: 1)
+    private let id: EventHotKeyID
     private(set) var registrationStatus: OSStatus = noErr
 
-    init(keyCode: UInt32, modifiers: UInt32, onPressed: @escaping () -> Void) {
+    init(keyCode: UInt32, modifiers: UInt32, id: UInt32 = 1, onPressed: @escaping () -> Void) {
         self.onPressed = onPressed
+        self.id = EventHotKeyID(signature: OSType(0x51554153), id: id)
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
                                       eventKind: UInt32(kEventHotKeyPressed))
         let pointer = Unmanaged.passUnretained(self).toOpaque()
@@ -22,7 +23,7 @@ final class HotKey {
                             &handlerRef)
         registrationStatus = RegisterEventHotKey(keyCode,
                                                  modifiers,
-                                                 id,
+                                                 self.id,
                                                  GetApplicationEventTarget(),
                                                  0,
                                                  &hotKeyRef)

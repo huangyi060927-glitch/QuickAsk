@@ -138,6 +138,60 @@ public struct Conversation: Identifiable, Equatable {
     }
 }
 
+public enum HotKeyModifiers {
+    // 与 Carbon 的 EventModifiers / RegisterEventHotKey 使用的掩码一致。
+    public static let command: UInt32 = 0x0100
+    public static let shift: UInt32 = 0x0200
+    public static let option: UInt32 = 0x0800
+    public static let control: UInt32 = 0x1000
+    public static let all: UInt32 = command | shift | option | control
+}
+
+public struct HotKeyConfig: Codable, Equatable, Sendable {
+    public var keyCode: UInt32
+    public var modifiers: UInt32
+    public var keyLabel: String
+
+    public init(keyCode: UInt32, modifiers: UInt32, keyLabel: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.keyLabel = keyLabel
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        keyCode = try container.decodeIfPresent(UInt32.self, forKey: .keyCode) ?? 49
+        modifiers = try container.decodeIfPresent(UInt32.self, forKey: .modifiers) ?? HotKeyModifiers.option
+        keyLabel = try container.decodeIfPresent(String.self, forKey: .keyLabel) ?? "Space"
+    }
+
+    public static let defaultToggle = HotKeyConfig(keyCode: 49,
+                                                   modifiers: HotKeyModifiers.option,
+                                                   keyLabel: "Space")
+    public static let defaultCapture = HotKeyConfig(keyCode: 49,
+                                                    modifiers: HotKeyModifiers.option | HotKeyModifiers.shift,
+                                                    keyLabel: "Space")
+
+    public var display: String {
+        var text = ""
+        if modifiers & HotKeyModifiers.control != 0 { text += "⌃" }
+        if modifiers & HotKeyModifiers.option != 0 { text += "⌥" }
+        if modifiers & HotKeyModifiers.shift != 0 { text += "⇧" }
+        if modifiers & HotKeyModifiers.command != 0 { text += "⌘" }
+        return text + keyLabel
+    }
+
+    public var isValid: Bool {
+        // 避免只使用 ⌘ 的组合遮挡各 App 自己的系统快捷键。
+        modifiers & (HotKeyModifiers.option | HotKeyModifiers.control | HotKeyModifiers.shift) != 0
+            && !keyLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public func hasSameCombination(as other: HotKeyConfig) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
+}
+
 public struct AppSettings: Codable, Equatable {
     public static let defaultSystemPrompt = "你是一个简洁、准确的中文助手。回答尽量直接，必要时分点说明；如果用户附了截图，请结合截图内容回答。"
 
@@ -149,6 +203,8 @@ public struct AppSettings: Codable, Equatable {
     public var saveHistory: Bool
     public var saveScreenshots: Bool
     public var contextBudgetTokens: Int
+    public var hotKey: HotKeyConfig
+    public var captureHotKey: HotKeyConfig
 
     public init(baseURL: String = "https://api.deepseek.com",
                 model: String = "deepseek-flash",
@@ -157,7 +213,9 @@ public struct AppSettings: Codable, Equatable {
                 showFloatingBall: Bool = true,
                 saveHistory: Bool = true,
                 saveScreenshots: Bool = true,
-                contextBudgetTokens: Int = 64_000) {
+                contextBudgetTokens: Int = 64_000,
+                hotKey: HotKeyConfig = .defaultToggle,
+                captureHotKey: HotKeyConfig = .defaultCapture) {
         self.baseURL = baseURL
         self.model = model
         self.systemPrompt = systemPrompt
@@ -166,6 +224,8 @@ public struct AppSettings: Codable, Equatable {
         self.saveHistory = saveHistory
         self.saveScreenshots = saveScreenshots
         self.contextBudgetTokens = contextBudgetTokens
+        self.hotKey = hotKey
+        self.captureHotKey = captureHotKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -178,5 +238,7 @@ public struct AppSettings: Codable, Equatable {
         saveHistory = try container.decodeIfPresent(Bool.self, forKey: .saveHistory) ?? true
         saveScreenshots = try container.decodeIfPresent(Bool.self, forKey: .saveScreenshots) ?? true
         contextBudgetTokens = try container.decodeIfPresent(Int.self, forKey: .contextBudgetTokens) ?? 64_000
+        hotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .hotKey) ?? .defaultToggle
+        captureHotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .captureHotKey) ?? .defaultCapture
     }
 }
