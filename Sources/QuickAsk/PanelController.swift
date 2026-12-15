@@ -110,6 +110,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// 先隐藏浮窗，再调系统框选截图；成功后把图放回草稿。
     func capture(mode: ScreenCaptureMode = .region) {
         guard !store.isStreaming, !isCapturing else { return }
+        guard store.settings.activeModelSupportsImages else {
+            store.notice = "当前模型不支持图片输入，请先在设置中切换支持图片的模型，或打开当前模型的“支持图片输入”。"
+            if !panelIsVisible { show() }
+            return
+        }
         if !CGPreflightScreenCaptureAccess() {
             let granted = CGRequestScreenCaptureAccess()
             if !granted {

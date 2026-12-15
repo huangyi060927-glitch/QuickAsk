@@ -109,8 +109,15 @@ public final class ChatStore: ObservableObject {
     // MARK: - Key
 
     public func apiKey() -> String {
-        if let key = APIKeyStore.read(), !key.isEmpty { return key }
-        if let env = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !env.isEmpty {
+        apiKey(for: settings.activeProvider)
+    }
+
+    public func apiKey(for provider: ProviderProfile) -> String {
+        if let key = APIKeyStore.read(account: provider.keychainAccount), !key.isEmpty {
+            return key
+        }
+        if provider.kind == .deepseek,
+           let env = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !env.isEmpty {
             return env
         }
         return ""
@@ -118,19 +125,48 @@ public final class ChatStore: ObservableObject {
 
     @discardableResult
     public func saveAPIKey(_ key: String) -> Bool {
-        let saved = APIKeyStore.save(key)
+        let saved = APIKeyStore.save(key, account: settings.activeProvider.keychainAccount)
         hasKey = !apiKey().isEmpty
         return saved
+    }
+
+    public func addProvider(_ provider: ProviderProfile) {
+        settings.addProvider(provider)
+        hasKey = !apiKey().isEmpty
+    }
+
+    @discardableResult
+    public func removeProvider(_ id: String) -> Bool {
+        guard let removed = settings.removeProvider(id) else { return false }
+        _ = APIKeyStore.save("", account: removed.keychainAccount)
+        hasKey = !apiKey().isEmpty
+        return true
+    }
+
+    public func setActiveProvider(_ id: String) {
+        settings.setActiveProvider(id)
+        hasKey = !apiKey().isEmpty
+    }
+
+    public func ensureCurrentModel() {
+        settings.ensureCurrentModel()
     }
 
     // MARK: - Composer
 
     public var canSend: Bool {
         hasKey && !isStreaming
+            && !settings.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+            && (attachments.isEmpty || settings.activeModelSupportsImages)
     }
 
     public func addAttachment(_ data: Data) {
+        guard settings.activeModelSupportsImages else {
+            notice = "当前模型不支持图片输入，请先切换支持图片的模型，或在设置里调整模型能力。"
+            return
+        }
         guard let attachment = Attachment(data: data) else {
             notice = "无法读取图片，请重新截图。"
             return
@@ -186,8 +222,20 @@ public final class ChatStore: ObservableObject {
             notice = "请先在设置中填入 API Key。"
             return
         }
+        guard !settings.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            notice = "请先在设置中填写模型名。"
+            return
+        }
+        guard !settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            notice = "请先在设置中填写 API 地址（Base URL）。"
+            return
+        }
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        guard attachments.isEmpty || settings.activeModelSupportsImages else {
+            notice = "当前模型不支持图片输入，请移除截图或切换支持图片的模型。"
+            return
+        }
         let total = attachments.reduce(0) { $0 + $1.data.count }
         guard total <= 6_000_000 else {
             notice = "图片总量超过 6 MB，请删除一张或缩小截图范围。"
@@ -216,6 +264,14 @@ public final class ChatStore: ObservableObject {
         guard !isStreaming else { return }
         guard hasKey else {
             notice = "请先在设置中填入 API Key。"
+            return
+        }
+        guard !settings.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            notice = "请先在设置中填写模型名。"
+            return
+        }
+        guard !settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            notice = "请先在设置中填写 API 地址（Base URL）。"
             return
         }
         guard let index = conversations.firstIndex(where: { $0.id == activeConversationID }) else { return }
@@ -260,7 +316,7 @@ public final class ChatStore: ObservableObject {
             ) else {
                 await self.fail(placeholderID: placeholder.id,
                                 conversationID: conversationID,
-                                message: "API 地址无效，请检查设置中的 Base URL。",
+                                message: "API 地址或模型无效，请检查设置。",
                                 generation: currentGeneration)
                 return
             }
@@ -398,9 +454,8 @@ public final class ChatStore: ObservableObject {
         if old.saveScreenshots != settings.saveScreenshots, settings.saveHistory {
             persistNow()
         }
-        let keyAvailable = !apiKey().isEmpty
-        if hasKey != keyAvailable {
-            hasKey = keyAvailable
+        if old.activeProviderID != settings.activeProviderID {
+            hasKey = !apiKey().isEmpty
         }
     }
 

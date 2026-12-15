@@ -176,7 +176,7 @@ enum DeepSeekClient {
         }
         guard let request = DeepSeekRequestBuilder.makeTestRequest(settings: settings, apiKey: apiKey) else {
             return DeepSeekTestResult(success: false,
-                                      message: "Base URL 无效，请检查设置",
+                                      message: "Base URL 或模型无效，请检查设置",
                                       latencyMilliseconds: nil)
         }
 

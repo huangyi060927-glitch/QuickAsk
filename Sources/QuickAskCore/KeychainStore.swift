@@ -1,14 +1,12 @@
 import Foundation
 import Security
 
-/// 把 API Key 存在 macOS 登录钥匙串里。
-/// 使用固定签名身份（见 build.sh）后，重新编译不会改变 App 的 designated
-/// requirement，钥匙串授权可以复用。
+/// 把 API Key 存在 macOS 登录钥匙串里。每个 Provider 使用不同的 account，
+/// 避免切换服务时互相覆盖。
 enum KeychainStore {
     private static let service = "com.quickask.app"
-    private static let account = "deepseek-api-key"
 
-    private static var baseQuery: [String: Any] {
+    private static func baseQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -16,8 +14,8 @@ enum KeychainStore {
         ]
     }
 
-    static func read() -> String? {
-        var query = baseQuery
+    static func read(account: String) -> String? {
+        var query = baseQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -33,24 +31,25 @@ enum KeychainStore {
     }
 
     @discardableResult
-    static func save(_ key: String) -> Bool {
+    static func save(_ key: String, account: String) -> Bool {
         let data = Data(key.utf8)
         let attributes: [String: Any] = [kSecValueData as String: data]
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+        let updateStatus = SecItemUpdate(baseQuery(account: account) as CFDictionary,
+                                         attributes as CFDictionary)
         if updateStatus == errSecSuccess { return true }
 
         if updateStatus == errSecItemNotFound {
-            var item = baseQuery
+            var item = baseQuery(account: account)
             item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "QuickAsk DeepSeek API Key"
+            item[kSecAttrLabel as String] = "QuickAsk API Key (\(account))"
             return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
         }
         return false
     }
 
     @discardableResult
-    static func delete() -> Bool {
-        let status = SecItemDelete(baseQuery as CFDictionary)
+    static func delete(account: String) -> Bool {
+        let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 }

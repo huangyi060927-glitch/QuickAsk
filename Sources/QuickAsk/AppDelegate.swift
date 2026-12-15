@@ -244,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.setHotKeyRecording(recording)
                 }
             ))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 620),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered,
                                   defer: false)

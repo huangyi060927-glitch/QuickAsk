@@ -1,10 +1,10 @@
 import Foundation
 
-/// 把会话消息转换成 DeepSeek 的 OpenAI 兼容请求。
-/// 独立出来方便单元测试，不依赖 UI 或网络。
+/// 把会话消息转换成 OpenAI 兼容的 Chat Completions 请求。
+/// DeepSeek 的 thinking / reasoning_effort 字段按 Provider 类型和能力标志添加。
 enum DeepSeekRequestBuilder {
-    private static func endpointURL(settings: AppSettings) -> URL? {
-        var base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func endpointURL(provider: ProviderProfile) -> URL? {
+        var base = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
         guard !base.isEmpty else { return nil }
         let endpoint = base.hasSuffix("/chat/completions") ? base : base + "/chat/completions"
@@ -14,7 +14,10 @@ enum DeepSeekRequestBuilder {
     static func makeRequest(messages: [ChatMessage],
                             settings: AppSettings,
                             apiKey: String) -> URLRequest? {
-        guard let url = endpointURL(settings: settings) else { return nil }
+        let provider = settings.activeProvider
+        guard let url = endpointURL(provider: provider) else { return nil }
+        let model = provider.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else { return nil }
 
         var payloadMessages: [[String: Any]] = []
         let systemPrompt = settings.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,8 +28,14 @@ enum DeepSeekRequestBuilder {
         for message in messages where !message.isError {
             switch message.role {
             case .user:
-                if message.images.isEmpty {
-                    payloadMessages.append(["role": "user", "content": message.text])
+                if message.images.isEmpty || !provider.currentCapabilities.supportsImages {
+                    let text: String
+                    if message.text.isEmpty && !message.images.isEmpty {
+                        text = "[图片已省略：当前模型不支持图片输入]"
+                    } else {
+                        text = message.text
+                    }
+                    payloadMessages.append(["role": "user", "content": text])
                 } else {
                     var blocks: [[String: Any]] = []
                     let text = message.text.isEmpty ? "请结合图片内容回答。" : message.text
@@ -48,16 +57,23 @@ enum DeepSeekRequestBuilder {
         }
 
         var payload: [String: Any] = [
-            "model": settings.model,
+            "model": model,
             "messages": payloadMessages,
             "stream": true,
             "stream_options": ["include_usage": true]
         ]
-        if settings.thinkingEnabled {
-            payload["thinking"] = ["type": "enabled"]
-            payload["reasoning_effort"] = "high"
-        } else {
-            payload["thinking"] = ["type": "disabled"]
+        switch provider.kind {
+        case .deepseek:
+            if settings.thinkingEnabled, provider.currentCapabilities.supportsReasoning {
+                payload["thinking"] = ["type": "enabled"]
+                payload["reasoning_effort"] = "high"
+            } else {
+                payload["thinking"] = ["type": "disabled"]
+            }
+        case .openAICompatible:
+            if settings.thinkingEnabled, provider.currentCapabilities.supportsReasoning {
+                payload["reasoning_effort"] = "high"
+            }
         }
 
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
@@ -67,29 +83,52 @@ enum DeepSeekRequestBuilder {
         request.timeoutInterval = 300
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        applyHeaders(provider.extraHeaders, to: &request)
+        applyAuthorization(apiKey: apiKey, provider: provider, to: &request)
         request.httpBody = body
         return request
     }
 
     /// 设置页“测试连接”用的极小请求：不流式、关闭思考、最多 8 个 token。
     static func makeTestRequest(settings: AppSettings, apiKey: String) -> URLRequest? {
-        guard let url = endpointURL(settings: settings) else { return nil }
-        let payload: [String: Any] = [
-            "model": settings.model,
+        let provider = settings.activeProvider
+        guard let url = endpointURL(provider: provider) else { return nil }
+        let model = provider.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else { return nil }
+        var payload: [String: Any] = [
+            "model": model,
             "messages": [["role": "user", "content": "ping"]],
             "stream": false,
-            "max_tokens": 8,
-            "thinking": ["type": "disabled"]
+            "max_tokens": 8
         ]
+        if provider.kind == .deepseek {
+            payload["thinking"] = ["type": "disabled"]
+        }
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        applyHeaders(provider.extraHeaders, to: &request)
+        applyAuthorization(apiKey: apiKey, provider: provider, to: &request)
         request.httpBody = body
         return request
+    }
+
+    private static func applyHeaders(_ extraHeaders: [String: String], to request: inout URLRequest) {
+        for (name, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+    }
+
+    private static func applyAuthorization(apiKey: String,
+                                           provider: ProviderProfile,
+                                           to request: inout URLRequest) {
+        let hasCustomAuthorization = provider.extraHeaders.keys.contains {
+            $0.caseInsensitiveCompare("Authorization") == .orderedSame
+        }
+        guard !hasCustomAuthorization else { return }
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
     }
 }

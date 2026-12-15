@@ -141,7 +141,7 @@ struct ChatView: View {
             Image(systemName: "key.fill")
                 .foregroundStyle(.orange)
                 .font(.system(size: 12))
-            Text("尚未配置 DeepSeek API Key")
+            Text("尚未配置 \(store.settings.activeProvider.name) 的 API Key")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.ink.opacity(0.8))
             Spacer()
@@ -301,7 +301,7 @@ struct ChatView: View {
             Text("按 \(store.settings.hotKey.display) 随时唤起；截图和文字可以一起发送。")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
-            Text("当前模型：\(store.settings.model)")
+            Text("当前模型：\(store.settings.activeProvider.name) · \(store.settings.model)")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted.opacity(0.8))
         }
@@ -323,8 +323,8 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 14) {
                 OnboardingStepRow(
                     number: 1,
-                    title: "填入 DeepSeek API Key",
-                    detail: "Key 存在 macOS 钥匙串里，只在发请求时使用。",
+                    title: "配置模型服务与 API Key",
+                    detail: "在设置中选择服务并填入 Key；Key 存在 macOS 钥匙串里。",
                     buttonTitle: "去设置",
                     buttonAction: { controller.openSettings() }
                 )
@@ -346,7 +346,7 @@ struct ChatView: View {
             .padding(14)
             .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 12))
 
-            Text("发送的提问和截图会交给 DeepSeek 处理，请避免上传敏感信息。")
+            Text("发送的提问和截图会交给当前配置的模型服务处理，请避免上传敏感信息。")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -373,6 +373,25 @@ struct ChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !store.attachments.isEmpty { attachmentStrip }
+            if !store.attachments.isEmpty && !store.settings.activeModelSupportsImages {
+                Text("当前模型不支持图片输入，请移除附件或切换支持图片的模型。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !store.settings.activeModelSupportsImages,
+               store.messages.contains(where: { !$0.images.isEmpty }) {
+                Text("历史消息中的图片不会随本次请求发送（当前模型不支持图片输入）。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if store.settings.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || store.settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("请先在设置中填写完整的模型名和 Base URL。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+            }
 
             ZStack(alignment: .topLeading) {
                 if store.input.isEmpty {
@@ -423,8 +442,10 @@ struct ChatView: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .disabled(store.isStreaming)
-                .help("截图模式（\(store.settings.captureHotKey.display) 直接区域截图）；可连续添加多张")
+                .disabled(store.isStreaming || !store.settings.activeModelSupportsImages)
+                .help(store.settings.activeModelSupportsImages
+                      ? "截图模式（\(store.settings.captureHotKey.display) 直接区域截图）；可连续添加多张"
+                      : "当前模型不支持图片输入，请先在设置中切换模型或打开“支持图片输入”")
 
                 Text("⌘↩ 发送 · \(store.settings.model)")
                     .font(.system(size: 11))
@@ -471,7 +492,7 @@ struct ChatView: View {
 
             HStack(spacing: 5) {
                 Image(systemName: "lock").font(.system(size: 9))
-                Text("草稿仅保存在本机；发送后提问和截图会交给 DeepSeek 处理")
+                Text("草稿仅保存在本机；发送后提问和截图会交给当前配置的模型服务处理")
                     .font(.system(size: 10))
             }
             .foregroundStyle(Theme.muted)

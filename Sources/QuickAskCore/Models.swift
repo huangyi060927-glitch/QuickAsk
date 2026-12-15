@@ -197,11 +197,234 @@ public struct HotKeyConfig: Codable, Equatable, Sendable {
     }
 }
 
+public enum ProviderKind: String, Codable, Sendable {
+    case deepseek
+    case openAICompatible
+
+    public var displayName: String {
+        switch self {
+        case .deepseek: return "DeepSeek"
+        case .openAICompatible: return "OpenAI 兼容"
+        }
+    }
+}
+
+public struct ProviderCapabilities: Codable, Equatable, Sendable {
+    public var supportsImages: Bool
+    public var supportsReasoning: Bool
+
+    public init(supportsImages: Bool = false, supportsReasoning: Bool = false) {
+        self.supportsImages = supportsImages
+        self.supportsReasoning = supportsReasoning
+    }
+}
+
+public struct ModelProfile: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { model }
+    public var model: String
+    public var displayName: String
+    public var capabilities: ProviderCapabilities
+    public var contextWindow: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case model
+        case displayName
+        case capabilities
+        case contextWindow
+    }
+
+    public init(model: String,
+                displayName: String? = nil,
+                capabilities: ProviderCapabilities = ProviderCapabilities(),
+                contextWindow: Int = 64_000) {
+        self.model = model
+        self.displayName = displayName ?? model
+        self.capabilities = capabilities
+        self.contextWindow = contextWindow
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        model = try container.decodeIfPresent(String.self, forKey: .model) ?? ""
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? model
+        capabilities = try container.decodeIfPresent(ProviderCapabilities.self, forKey: .capabilities)
+            ?? ProviderCapabilities()
+        contextWindow = try container.decodeIfPresent(Int.self, forKey: .contextWindow) ?? 64_000
+    }
+}
+
+public struct ProviderProfile: Identifiable, Codable, Equatable, Sendable {
+    public static let defaultDeepSeekID = "deepseek"
+
+    public var id: String
+    public var name: String
+    public var kind: ProviderKind
+    public var baseURL: String
+    public var model: String
+    public var models: [ModelProfile]
+    public var extraHeaders: [String: String]
+    public var defaultCapabilities: ProviderCapabilities
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case kind
+        case baseURL
+        case model
+        case models
+        case extraHeaders
+        case defaultCapabilities
+    }
+
+    public init(id: String = UUID().uuidString,
+                name: String,
+                kind: ProviderKind,
+                baseURL: String,
+                model: String,
+                models: [ModelProfile] = [],
+                extraHeaders: [String: String] = [:],
+                defaultCapabilities: ProviderCapabilities = ProviderCapabilities()) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.baseURL = baseURL
+        self.model = model
+        self.models = models
+        self.extraHeaders = extraHeaders
+        self.defaultCapabilities = defaultCapabilities
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Provider"
+        kind = try container.decodeIfPresent(ProviderKind.self, forKey: .kind) ?? .openAICompatible
+        baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        model = try container.decodeIfPresent(String.self, forKey: .model) ?? ""
+        models = try container.decodeIfPresent([ModelProfile].self, forKey: .models) ?? []
+        extraHeaders = try container.decodeIfPresent([String: String].self, forKey: .extraHeaders) ?? [:]
+        defaultCapabilities = try container.decodeIfPresent(ProviderCapabilities.self,
+                                                            forKey: .defaultCapabilities)
+            ?? ProviderCapabilities()
+    }
+
+    public static let deepSeekFlashModel = ModelProfile(
+        model: "deepseek-flash",
+        displayName: "deepseek-flash",
+        capabilities: ProviderCapabilities(supportsImages: true, supportsReasoning: true),
+        contextWindow: 128_000
+    )
+
+    public static let deepSeekProModel = ModelProfile(
+        model: "deepseek-v4-pro",
+        displayName: "deepseek-v4-pro",
+        capabilities: ProviderCapabilities(supportsImages: false, supportsReasoning: true),
+        contextWindow: 128_000
+    )
+
+    public static func deepSeek(id: String = defaultDeepSeekID,
+                                name: String = "DeepSeek",
+                                baseURL: String = "https://api.deepseek.com",
+                                model: String = "deepseek-flash") -> ProviderProfile {
+        var profile = ProviderProfile(
+            id: id,
+            name: name,
+            kind: .deepseek,
+            baseURL: baseURL,
+            model: model,
+            models: [deepSeekFlashModel, deepSeekProModel],
+            defaultCapabilities: ProviderCapabilities(supportsImages: false, supportsReasoning: true)
+        )
+        profile.ensureModel(model)
+        return profile
+    }
+
+    public static func openAICompatible(id: String = UUID().uuidString,
+                                        name: String = "OpenAI 兼容",
+                                        baseURL: String = "https://api.openai.com/v1",
+                                        model: String = "") -> ProviderProfile {
+        var profile = ProviderProfile(
+            id: id,
+            name: name,
+            kind: .openAICompatible,
+            baseURL: baseURL,
+            model: model
+        )
+        profile.ensureModel(model)
+        return profile
+    }
+
+    public var currentModelProfile: ModelProfile? {
+        models.first { $0.model == model }
+    }
+
+    public var currentCapabilities: ProviderCapabilities {
+        currentModelProfile?.capabilities ?? defaultCapabilities
+    }
+
+    public mutating func ensureModel(_ model: String,
+                                     capabilities: ProviderCapabilities? = nil,
+                                     contextWindow: Int? = nil) {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let index = models.firstIndex(where: { $0.model == trimmed }) {
+            if let capabilities {
+                models[index].capabilities = capabilities
+            }
+            if let contextWindow {
+                models[index].contextWindow = contextWindow
+            }
+            return
+        }
+        models.append(ModelProfile(
+            model: trimmed,
+            displayName: trimmed,
+            capabilities: capabilities ?? defaultCapabilities,
+            contextWindow: contextWindow ?? defaultContextWindow
+        ))
+    }
+
+    public mutating func updateCurrentModelCapabilities(_ update: (inout ProviderCapabilities) -> Void) {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ensureModel(trimmed)
+        guard let index = models.firstIndex(where: { $0.model == trimmed }) else { return }
+        update(&models[index].capabilities)
+    }
+
+    private var defaultContextWindow: Int {
+        kind == .deepseek ? 128_000 : 64_000
+    }
+
+    /// 默认 DeepSeek 继续复用旧版本在 Keychain 里的账号，其它 Provider 分开存储。
+    public var keychainAccount: String {
+        if kind == .deepseek, id == Self.defaultDeepSeekID {
+            return APIKeyStore.legacyAccount
+        }
+        return "provider.\(id)"
+    }
+}
+
 public struct AppSettings: Codable, Equatable {
     public static let defaultSystemPrompt = "你是一个简洁、准确的中文助手。回答尽量直接，必要时分点说明；如果用户附了截图，请结合截图内容回答。"
 
-    public var baseURL: String
-    public var model: String
+    private enum CodingKeys: String, CodingKey {
+        case providers
+        case activeProviderID
+        case baseURL
+        case model
+        case systemPrompt
+        case thinkingEnabled
+        case showFloatingBall
+        case saveHistory
+        case saveScreenshots
+        case contextBudgetTokens
+        case hotKey
+        case captureHotKey
+    }
+
+    public private(set) var providers: [ProviderProfile]
+    public var activeProviderID: String
     public var systemPrompt: String
     public var thinkingEnabled: Bool
     public var showFloatingBall: Bool
@@ -220,9 +443,17 @@ public struct AppSettings: Codable, Equatable {
                 saveScreenshots: Bool = true,
                 contextBudgetTokens: Int = 64_000,
                 hotKey: HotKeyConfig = .defaultToggle,
-                captureHotKey: HotKeyConfig = .defaultCapture) {
-        self.baseURL = baseURL
-        self.model = model
+                captureHotKey: HotKeyConfig = .defaultCapture,
+                providers: [ProviderProfile]? = nil,
+                activeProviderID: String? = nil) {
+        if let providers, !providers.isEmpty {
+            self.providers = providers
+            self.activeProviderID = activeProviderID ?? providers[0].id
+        } else {
+            let provider = ProviderProfile.deepSeek(baseURL: baseURL, model: model)
+            self.providers = [provider]
+            self.activeProviderID = provider.id
+        }
         self.systemPrompt = systemPrompt
         self.thinkingEnabled = thinkingEnabled
         self.showFloatingBall = showFloatingBall
@@ -233,10 +464,104 @@ public struct AppSettings: Codable, Equatable {
         self.captureHotKey = captureHotKey
     }
 
+    public var activeProvider: ProviderProfile {
+        providers.first { $0.id == activeProviderID } ?? providers[0]
+    }
+
+    public var baseURL: String {
+        get { activeProvider.baseURL }
+        set {
+            updateActiveProvider { $0.baseURL = newValue }
+        }
+    }
+
+    public var model: String {
+        get { activeProvider.model }
+        set {
+            updateActiveProvider { $0.model = newValue }
+        }
+    }
+
+    public var providerName: String {
+        get { activeProvider.name }
+        set {
+            updateActiveProvider { $0.name = newValue }
+        }
+    }
+
+    public var activeModelSupportsImages: Bool {
+        get { activeProvider.currentCapabilities.supportsImages }
+        set {
+            updateActiveProvider { $0.updateCurrentModelCapabilities { capabilities in
+                capabilities.supportsImages = newValue
+            } }
+        }
+    }
+
+    public var activeModelSupportsReasoning: Bool {
+        get { activeProvider.currentCapabilities.supportsReasoning }
+        set {
+            updateActiveProvider { $0.updateCurrentModelCapabilities { capabilities in
+                capabilities.supportsReasoning = newValue
+            } }
+        }
+    }
+
+    public mutating func setActiveProvider(_ id: String) {
+        guard providers.contains(where: { $0.id == id }) else { return }
+        activeProviderID = id
+    }
+
+    public mutating func addProvider(_ provider: ProviderProfile) {
+        var provider = provider
+        if provider.id.isEmpty || providers.contains(where: { $0.id == provider.id }) {
+            provider.id = UUID().uuidString
+        }
+        providers.append(provider)
+        activeProviderID = provider.id
+    }
+
+    public mutating func ensureCurrentModel() {
+        updateActiveProvider { provider in
+            let model = provider.model
+            provider.ensureModel(model)
+        }
+    }
+
+    @discardableResult
+    public mutating func removeProvider(_ id: String) -> ProviderProfile? {
+        guard providers.count > 1,
+              let index = providers.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = providers.remove(at: index)
+        if activeProviderID == id {
+            activeProviderID = providers[min(index, providers.count - 1)].id
+        }
+        return removed
+    }
+
+    private mutating func updateActiveProvider(_ update: (inout ProviderProfile) -> Void) {
+        guard let index = providers.firstIndex(where: { $0.id == activeProviderID }) else { return }
+        update(&providers[index])
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? "https://api.deepseek.com"
-        model = try container.decodeIfPresent(String.self, forKey: .model) ?? "deepseek-flash"
+        let decodedProviders = try container.decodeIfPresent([ProviderProfile].self, forKey: .providers)
+        if let decodedProviders, !decodedProviders.isEmpty {
+            providers = decodedProviders
+            let decodedActiveID = try container.decodeIfPresent(String.self, forKey: .activeProviderID)
+            activeProviderID = decodedActiveID.flatMap { id in
+                decodedProviders.contains(where: { $0.id == id }) ? id : nil
+            } ?? decodedProviders[0].id
+        } else {
+            let legacyBaseURL = try container.decodeIfPresent(String.self, forKey: .baseURL)
+                ?? "https://api.deepseek.com"
+            let legacyModel = try container.decodeIfPresent(String.self, forKey: .model)
+                ?? "deepseek-flash"
+            let provider = ProviderProfile.deepSeek(baseURL: legacyBaseURL, model: legacyModel)
+            providers = [provider]
+            activeProviderID = provider.id
+        }
         systemPrompt = try container.decodeIfPresent(String.self, forKey: .systemPrompt) ?? AppSettings.defaultSystemPrompt
         thinkingEnabled = try container.decodeIfPresent(Bool.self, forKey: .thinkingEnabled) ?? false
         showFloatingBall = try container.decodeIfPresent(Bool.self, forKey: .showFloatingBall) ?? true
@@ -245,5 +570,22 @@ public struct AppSettings: Codable, Equatable {
         contextBudgetTokens = try container.decodeIfPresent(Int.self, forKey: .contextBudgetTokens) ?? 64_000
         hotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .hotKey) ?? .defaultToggle
         captureHotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .captureHotKey) ?? .defaultCapture
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(providers, forKey: .providers)
+        try container.encode(activeProviderID, forKey: .activeProviderID)
+        // 同时写入旧字段，方便降级到旧版本。
+        try container.encode(activeProvider.baseURL, forKey: .baseURL)
+        try container.encode(activeProvider.model, forKey: .model)
+        try container.encode(systemPrompt, forKey: .systemPrompt)
+        try container.encode(thinkingEnabled, forKey: .thinkingEnabled)
+        try container.encode(showFloatingBall, forKey: .showFloatingBall)
+        try container.encode(saveHistory, forKey: .saveHistory)
+        try container.encode(saveScreenshots, forKey: .saveScreenshots)
+        try container.encode(contextBudgetTokens, forKey: .contextBudgetTokens)
+        try container.encode(hotKey, forKey: .hotKey)
+        try container.encode(captureHotKey, forKey: .captureHotKey)
     }
 }
