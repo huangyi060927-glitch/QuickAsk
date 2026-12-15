@@ -1,14 +1,14 @@
 import AppKit
 import Foundation
 
-enum ScreenCaptureMode: String, CaseIterable, Identifiable {
+public enum ScreenCaptureMode: String, CaseIterable, Identifiable {
     case region
     case window
     case fullScreen
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .region: return "区域截图"
         case .window: return "窗口截图"
@@ -16,7 +16,7 @@ enum ScreenCaptureMode: String, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    public var systemImage: String {
         switch self {
         case .region: return "viewfinder"
         case .window: return "macwindow"
@@ -25,10 +25,10 @@ enum ScreenCaptureMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum ScreenCapture {
+public enum ScreenCapture {
     /// 调用系统截图（区域 / 窗口 / 整屏），返回 PNG 数据；取消时返回 nil。
-    static func capture(mode: ScreenCaptureMode = .region,
-                        completion: @escaping (Data?) -> Void) {
+    public static func capture(mode: ScreenCaptureMode = .region,
+                               completion: @escaping (Data?) -> Void) {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory
             .appendingPathComponent("QuickAsk-\(UUID().uuidString)", isDirectory: true)
@@ -45,17 +45,7 @@ enum ScreenCapture {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        var arguments = ["-x", "-t", "png"]
-        switch mode {
-        case .region:
-            arguments = ["-i", "-s"] + arguments
-        case .window:
-            arguments = ["-i", "-w"] + arguments
-        case .fullScreen:
-            break
-        }
-        arguments.append(file.path)
-        process.arguments = arguments
+        process.arguments = arguments(for: mode, outputPath: file.path)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { _ in
@@ -70,5 +60,20 @@ enum ScreenCapture {
             try? fm.removeItem(at: dir)
             completion(nil)
         }
+    }
+
+    /// 截图模式对应的 screencapture 参数。抽出来便于回归测试各模式。
+    static func arguments(for mode: ScreenCaptureMode, outputPath: String) -> [String] {
+        var arguments = ["-x", "-t", "png"]
+        switch mode {
+        case .region:
+            arguments = ["-i", "-s"] + arguments
+        case .window:
+            arguments = ["-i", "-w"] + arguments
+        case .fullScreen:
+            break
+        }
+        arguments.append(outputPath)
+        return arguments
     }
 }

@@ -8,6 +8,7 @@
 - 菜单栏常驻图标：左键切换浮窗，右键打开菜单（打开、新对话、截图、设置、退出）
 - 悬浮球：默认显示，可拖动、可跨桌面显示；点击打开浮窗；设置里可关闭
 - 会话列表与持久化：本地 JSON 保存会话和图片引用，自动按第一条消息生成标题；支持切换、重命名、删除、导出 Markdown/JSON；可在设置里关闭保存
+- 历史按需加载与存储控制：启动时只读取会话索引，切换会话时才加载消息；原图在预览或发送时读取，列表使用缓存的缩略图；可在设置里设置本地历史存储上限（默认 200 MB），超出时自动清理最早更新的会话
 - 上下文管理：本地 token 估算、按预算自动裁剪较早消息，显示本次回答和本会话的 token 用量；预算可在设置里调整
 - 浮窗内多轮对话：流式输出、Markdown 渲染（标题、列表、引用、表格、链接）、代码块语法高亮与复制、每条回答可复制全文
 - 截图提问：支持区域 / 窗口 / 整屏三种模式，可连续添加多张；支持从剪贴板粘贴图片、拖入图片文件、缩略图与大图预览；权限失败时提供直接打开系统设置的按钮
@@ -54,7 +55,15 @@ swift build
 
 - 本机只有 CommandLineTools、没有完整 Xcode 时，脚本会自动给 Swift Testing 补上 `Testing.framework` 路径。
 - 有完整 Xcode 或 CI 环境时，脚本等价于 `swift test`。
-- 当前测试覆盖：SSE 与 usage 解析、请求体（文本/多图/多轮/thinking/Provider 能力）、重试策略、设置 JSON 兼容性、截图附件、会话持久化与导出、上下文裁剪、Markdown 解析、快捷键配置。
+- 当前测试覆盖：SSE 与 usage 解析、请求体（文本/多图/多轮/thinking/Provider 能力）、重试策略、设置 JSON 兼容性、截图附件、会话持久化/迁移/导出、历史懒加载与缩略图、存储上限清理、上下文裁剪、Markdown 解析、快捷键配置。
+- 应用级回归覆盖：Carbon 全局快捷键事件分发、回车发送/换行与输入法组合、剪贴板与拖放图片导入、截图模式参数。
+- 启动基准（默认跳过，需要手动开启）：
+
+  ```bash
+  QUICKASK_BENCHMARK=1 ./test.sh --filter StartupBenchmarkTests
+  ```
+
+  会生成 50 个会话、400 条消息、69 张 1200×800 图片（其中 20 张位于最新会话），并输出摘要加载、ChatStore 初始化耗时和内存增量。本机 2026-12-15 实测：摘要加载约 0.2 ms、ChatStore 初始化约 0.8 ms、启动内存增量约 0.1 MB。
 
 ## 图标
 
@@ -98,7 +107,8 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 
 - API Key：macOS 登录钥匙串（service `com.quickask.app`）。默认 DeepSeek 沿用旧 account `deepseek-api-key`；其它 Provider 使用 `provider.<id>`，互相不覆盖。旧版本如果还留有 `~/Library/Application Support/QuickAsk/api_key`，启动时会自动迁移进 Keychain 并删除旧文件。
 - 设置：`UserDefaults`（bundle id `com.quickask.app`）。
-- 会话历史：`~/Library/Application Support/QuickAsk/history.json`，图片原图在 `attachments/` 目录，JSON 只保存文件名引用。默认保存，可在设置里关闭“保存聊天记录到本机”“保存截图原图”，或清除全部历史。
+- 会话历史：`~/Library/Application Support/QuickAsk/history.json` 只保存会话索引；每个会话的消息在 `conversations/<uuid>.json`；图片原图在 `attachments/`，缩略图缓存位于 `thumbnails/`。旧版单文件 `history.json` 会在启动时自动迁移。默认保存，可在设置里关闭“保存聊天记录到本机”“保存截图原图”，或清除全部历史。
+- 存储上限：本地历史（索引、会话、原图、缩略图）默认总上限 200 MB，可在设置里调整或设为不限制；超过上限时自动清理最早更新的会话，当前会话会保留并给出提示。
 - 截图临时文件：系统临时目录 `QuickAsk-<uuid>/selection.png`，读完后删除。
 - 数据流向：API Key、提问和截图只发送给当前选择 Provider 的 Base URL；请求直接由本机发出，不经过 QuickAsk 的服务器。
 
@@ -122,14 +132,14 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 - 没有文本选中后弹出工具栏、OCR、语音输入、网页搜索、文件上传、云同步、LaTeX 等豆包里的高级能力
 - 上下文只做本地 token 估算和裁剪，不做模型摘要；会话标题按第一条消息截断生成，不调用模型生成
 - 传输层目前只支持 OpenAI 兼容的 Chat Completions；接入其它协议需要新增适配层
-- 核心逻辑有单元测试，但还没有 UI 自动化测试；VoiceOver、键盘导航和深色模式需要人工回归
+- 核心逻辑和应用级事件有回归测试，但还没有完整的 UI 自动化测试；VoiceOver、键盘导航和深色模式需要人工回归
 
 ## 目录结构
 
 ```text
 Sources/QuickAskCore/
 ├── ChatStore.swift          # 多轮会话、流式消费、重试/重新生成
-├── ConversationPersistence.swift  # 会话 JSON + 图片附件持久化与导出
+├── ConversationPersistence.swift  # 会话索引/分文件存储、懒加载、缩略图与存储清理
 ├── ContextBudget.swift      # token 估算与上下文裁剪
 ├── ReturnKeyPolicy.swift    # 回车发送 / 换行行为
 ├── DeepSeekClient.swift     # SSE 客户端、重试循环、测试连接
@@ -138,6 +148,8 @@ Sources/QuickAskCore/
 ├── KeychainStore.swift      # Keychain 读写
 ├── APIKeyStore.swift        # 旧文件 Key 的迁移
 ├── MarkdownParser.swift     # Markdown 块级解析
+├── HotKey.swift             # Carbon 全局快捷键与事件 ID 分发
+├── ScreenCapture.swift      # 调用系统 screencapture 的参数与流程
 └── Models.swift             # ChatMessage / Attachment / Conversation / Provider / AppSettings
 Sources/QuickAsk/
 ├── main.swift               # NSApplication 启动
@@ -146,15 +158,13 @@ Sources/QuickAsk/
 ├── ChatView.swift           # 浮窗 UI（消息、输入、附件）
 ├── ConversationListView.swift # 会话列表 Popover（切换、重命名、删除、导出）
 ├── SettingsView.swift       # 设置 UI
-├── HotKey.swift             # Carbon 全局快捷键
 ├── HotKeyRecorder.swift     # 快捷键录制控件
 ├── MarkdownView.swift       # Markdown / 代码块 / 表格渲染
 ├── AttachmentPreviewView.swift # 图片大图预览
 ├── Appearance.swift         # 外观模式到 AppKit / SwiftUI 的映射
 ├── FloatingBall.swift       # 悬浮球
-├── ScreenCapture.swift      # 调用系统 screencapture（区域/窗口/整屏）
 └── Theme.swift              # 自适应颜色
-Tests/QuickAskTests/         # 核心逻辑与持久化/上下文/Markdown/Provider 测试
+Tests/QuickAskTests/         # 核心逻辑、懒加载、事件回归与启动基准测试
 Resources/AppIcon.icns       # App 图标
 scripts/make-icon.*          # 图标生成脚本
 .github/workflows/ci.yml     # GitHub Actions

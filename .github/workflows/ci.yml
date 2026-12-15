@@ -14,5 +14,7 @@ jobs:
         run: swift --version
       - name: Run tests
         run: ./test.sh
+      - name: Run startup benchmark
+        run: QUICKASK_BENCHMARK=1 ./test.sh --filter StartupBenchmarkTests
       - name: Build release app
         run: ./build.sh

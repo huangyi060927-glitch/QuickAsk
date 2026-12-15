@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var showRemoveProviderConfirm = false
     @State private var shortcutMessage: String?
     @State private var screenRecordingGranted = false
+    @State private var storageStats: HistoryStorageStats?
 
     var body: some View {
         ScrollView {
@@ -68,6 +69,13 @@ struct SettingsView: View {
                 loaded = true
             }
             screenRecordingGranted = CGPreflightScreenCaptureAccess()
+            storageStats = store.historyStorageStats()
+        }
+        .onChange(of: store.summaries.count) { _, _ in
+            storageStats = store.historyStorageStats()
+        }
+        .onChange(of: store.settings.saveScreenshots) { _, _ in
+            storageStats = store.historyStorageStats()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             screenRecordingGranted = CGPreflightScreenCaptureAccess()
@@ -340,14 +348,33 @@ struct SettingsView: View {
     // MARK: - History
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let limits = Array(Set([0, 100, 200, 500, 1_000, 2_048,
+                                store.settings.historyStorageLimitMB])).sorted()
+        return VStack(alignment: .leading, spacing: 10) {
             Text("会话与隐私")
                 .font(.system(size: 15, weight: .semibold))
 
             Toggle("保存聊天记录到本机", isOn: $store.settings.saveHistory)
             Toggle("保存截图原图", isOn: $store.settings.saveScreenshots)
                 .disabled(!store.settings.saveHistory)
-            Text("聊天记录以 JSON 保存在本机 Application Support/QuickAsk；截图单独存放。关闭“保存截图原图”后，本机已保存的截图会在下次写入时删除。")
+            HStack {
+                Text("本地历史存储上限")
+                Spacer()
+                Picker("本地历史存储上限", selection: $store.settings.historyStorageLimitMB) {
+                    ForEach(limits, id: \.self) { value in
+                        Text(value == 0 ? "不限制" : "\(value) MB").tag(value)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 110)
+            }
+            if let storageStats {
+                Text("当前占用约 \(byteText(storageStats.totalBytes)) · \(storageStats.conversationCount) 个会话。超过上限时自动清理最早更新的会话（当前会话会保留）；关闭“保存截图原图”后，本机已保存的截图会在下次写入时删除。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("索引保存在 history.json，每个会话的消息在 conversations/，截图原图在 attachments/，缩略图缓存位于 thumbnails/。启动时只读取会话列表，消息和截图在切换会话或查看时按需加载。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -355,12 +382,19 @@ struct SettingsView: View {
                 Button("清除全部聊天记录") {
                     showClearHistoryConfirm = true
                 }
-                Text("当前有 \(store.conversations.count) 个会话")
+                Text("当前有 \(store.summaries.count) 个会话")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
         }
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(bytes))
     }
 
     // MARK: - Screen recording

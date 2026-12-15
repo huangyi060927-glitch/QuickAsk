@@ -13,6 +13,7 @@ import Testing
         #expect(settings.showFloatingBall == true)
         #expect(settings.saveHistory == true)
         #expect(settings.saveScreenshots == true)
+        #expect(settings.historyStorageLimitMB == 200)
         #expect(settings.contextBudgetTokens == 64_000)
         #expect(settings.hotKey == .defaultToggle)
         #expect(settings.captureHotKey == .defaultCapture)
@@ -48,6 +49,15 @@ import Testing
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
         #expect(decoded.sendOnReturn == true)
+        #expect(decoded == settings)
+    }
+
+    @Test func historyStorageLimitRoundTrip() throws {
+        var settings = AppSettings()
+        settings.historyStorageLimitMB = 500
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.historyStorageLimitMB == 500)
         #expect(decoded == settings)
     }
 }

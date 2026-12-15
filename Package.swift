@@ -14,6 +14,7 @@ let package = Package(
             path: "Sources/QuickAskCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
                 .linkedFramework("Combine"),
                 .linkedFramework("Security")
             ]
@@ -33,7 +34,8 @@ let package = Package(
             dependencies: ["QuickAskCore"],
             path: "Tests/QuickAskTests",
             linkerSettings: [
-                .linkedFramework("AppKit")
+                .linkedFramework("AppKit"),
+                .linkedFramework("Carbon")
             ]
         )
     ]

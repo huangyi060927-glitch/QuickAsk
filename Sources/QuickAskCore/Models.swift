@@ -12,27 +12,42 @@ public enum NoticeKind: Equatable {
     case screenRecordingPermission
 }
 
-public struct Attachment: Identifiable, Equatable {
+/// 一张图片附件。新建的附件把压缩后的数据和已解码的 NSImage 保留在内存里；
+/// 从本地历史恢复的附件只保存文件路径，缩略图、原图和原始数据都按需读取，
+/// 避免启动时把所有会话的截图一次性载入内存。
+public final class Attachment: Identifiable, Equatable {
     public let id: UUID
-    public let image: NSImage
-    public let data: Data
     public let mime: String
+
+    private var memoryImage: NSImage?
+    private var memoryData: Data?
+    internal private(set) var originalURL: URL?
+    internal private(set) var thumbnailURL: URL?
+
+    private static let thumbnailMaxPixelSize = 320
 
     public init(id: UUID = UUID(), image: NSImage, data: Data, mime: String) {
         self.id = id
-        self.image = image
-        self.data = data
         self.mime = mime
+        self.memoryImage = image
+        self.memoryData = data
+        self.originalURL = nil
+        self.thumbnailURL = nil
+    }
+
+    /// 从本地历史恢复的附件：不读取原图，只记录文件位置。
+    public init(id: UUID, originalURL: URL, mime: String, thumbnailURL: URL? = nil) {
+        self.id = id
+        self.mime = mime
+        self.originalURL = originalURL
+        self.thumbnailURL = thumbnailURL
+        self.memoryImage = nil
+        self.memoryData = nil
     }
 
     /// 将截图缩放到最长边 2200px，体积较大时自动转成 JPEG。
-    public init?(data input: Data) {
-        guard let source = CGImageSourceCreateWithData(input as CFData, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2200
-              ] as CFDictionary) else { return nil }
+    public convenience init?(data input: Data) {
+        guard let cg = Self.downsample(input, maxPixelSize: 2200) else { return nil }
         let bitmap = NSBitmapImageRep(cgImage: cg)
         let png = bitmap.representation(using: .png, properties: [:])
         let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.89])
@@ -55,8 +70,134 @@ public struct Attachment: Identifiable, Equatable {
                   mime: mime)
     }
 
+    /// 原始压缩数据。新建附件直接返回内存数据，历史附件按需从磁盘读取。
+    public var data: Data {
+        if let memoryData { return memoryData }
+        guard let url = originalURL else { return Data() }
+        return (try? Data(contentsOf: url)) ?? Data()
+    }
+
+    /// 完整解码的原图，只在打开大图预览等场景读取。
+    public var image: NSImage {
+        if let image = memoryImage { return image }
+        let key = id.uuidString as NSString
+        if let cached = AttachmentCaches.originals.object(forKey: key) { return cached }
+        if let url = originalURL, let image = NSImage(contentsOf: url) {
+            AttachmentCaches.originals.setObject(image,
+                                                 forKey: key,
+                                                 cost: AttachmentCaches.cost(of: image))
+            return image
+        }
+        if let memoryData, let image = NSImage(data: memoryData) {
+            AttachmentCaches.originals.setObject(image,
+                                                 forKey: key,
+                                                 cost: AttachmentCaches.cost(of: image))
+            return image
+        }
+        return Self.placeholderImage
+    }
+
+    /// 列表和输入区使用的缩略图：优先读内存缓存，其次读缩略图文件，
+    /// 最后才从原图生成并写回缩略图缓存。
+    public var thumbnailImage: NSImage {
+        let key = id.uuidString as NSString
+        if let cached = AttachmentCaches.thumbnails.object(forKey: key) { return cached }
+        if let url = thumbnailURL, let image = NSImage(contentsOf: url) {
+            AttachmentCaches.thumbnails.setObject(image,
+                                                  forKey: key,
+                                                  cost: AttachmentCaches.cost(of: image))
+            return image
+        }
+        if let source = sourceDataForThumbnail,
+           let cg = Self.downsample(source, maxPixelSize: Self.thumbnailMaxPixelSize) {
+            let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            AttachmentCaches.thumbnails.setObject(image,
+                                                  forKey: key,
+                                                  cost: AttachmentCaches.cost(of: image))
+            writeThumbnail(cg)
+            return image
+        }
+        if let image = memoryImage { return image }
+        return Self.placeholderImage
+    }
+
+    private var sourceDataForThumbnail: Data? {
+        if let memoryData { return memoryData }
+        guard let url = originalURL else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private func writeThumbnail(_ cg: CGImage) {
+        guard let url = thumbnailURL,
+              let jpeg = NSBitmapImageRep(cgImage: cg)
+                .representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? jpeg.write(to: url, options: .atomic)
+    }
+
+    internal var storedFilename: String? {
+        originalURL?.lastPathComponent
+    }
+
+    private static func downsample(_ data: Data, maxPixelSize: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ] as CFDictionary)
+    }
+
+    /// 持久化成功并写入磁盘后记下文件位置，后续可直接复用磁盘上的文件。
+    internal func attachStorage(originalURL: URL, thumbnailURL: URL) {
+        guard self.originalURL == nil else { return }
+        self.originalURL = originalURL
+        self.thumbnailURL = thumbnailURL
+    }
+
+    /// 关闭“保存截图原图”时，先把当前会话仍要使用的数据留在内存里，
+    /// 这样磁盘文件被清理后，当前会话的图片仍可预览和继续发送。
+    internal func loadOriginalDataIntoMemory() {
+        guard memoryData == nil else { return }
+        if let originalURL, let data = try? Data(contentsOf: originalURL) {
+            memoryData = data
+        }
+    }
+
+    /// 测试用：是否已经把原图数据或解码结果载入内存。
+    internal var hasLoadedContent: Bool {
+        if memoryData != nil || memoryImage != nil { return true }
+        return AttachmentCaches.originals.object(forKey: id.uuidString as NSString) != nil
+    }
+
+    private static let placeholderImage = NSImage(size: NSSize(width: 1, height: 1))
+
     public static func == (lhs: Attachment, rhs: Attachment) -> Bool {
         lhs.id == rhs.id
+    }
+}
+
+private enum AttachmentCaches {
+    static let originals: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 4
+        cache.totalCostLimit = 128 * 1024 * 1024
+        return cache
+    }()
+
+    static let thumbnails: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+
+    static func cost(of image: NSImage) -> Int {
+        if let rep = image.representations.first {
+            return max(1, rep.pixelsWide * rep.pixelsHigh * 4)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
     }
 }
 
@@ -140,6 +281,39 @@ public struct Conversation: Identifiable, Equatable {
             return String(normalized.prefix(24)) + "…"
         }
         return normalized
+    }
+}
+
+/// 会话列表使用的轻量元数据。启动和切换会话时不需要读取完整消息和截图。
+public struct ConversationSummary: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public var title: String
+    public let createdAt: Date
+    public var updatedAt: Date
+    public var messageCount: Int
+    public var attachmentCount: Int
+
+    public init(id: UUID,
+                title: String,
+                createdAt: Date,
+                updatedAt: Date,
+                messageCount: Int,
+                attachmentCount: Int) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.messageCount = messageCount
+        self.attachmentCount = attachmentCount
+    }
+
+    public init(conversation: Conversation) {
+        id = conversation.id
+        title = conversation.title
+        createdAt = conversation.createdAt
+        updatedAt = conversation.updatedAt
+        messageCount = conversation.messages.count
+        attachmentCount = conversation.messages.reduce(0) { $0 + $1.images.count }
     }
 }
 
@@ -434,6 +608,7 @@ public struct AppSettings: Codable, Equatable {
         case showFloatingBall
         case saveHistory
         case saveScreenshots
+        case historyStorageLimitMB
         case contextBudgetTokens
         case hotKey
         case captureHotKey
@@ -448,6 +623,8 @@ public struct AppSettings: Codable, Equatable {
     public var showFloatingBall: Bool
     public var saveHistory: Bool
     public var saveScreenshots: Bool
+    /// 本地会话、附件和缩略图的总存储上限；0 表示不限制。
+    public var historyStorageLimitMB: Int
     public var contextBudgetTokens: Int
     public var hotKey: HotKeyConfig
     public var captureHotKey: HotKeyConfig
@@ -461,6 +638,7 @@ public struct AppSettings: Codable, Equatable {
                 showFloatingBall: Bool = true,
                 saveHistory: Bool = true,
                 saveScreenshots: Bool = true,
+                historyStorageLimitMB: Int = 200,
                 contextBudgetTokens: Int = 64_000,
                 hotKey: HotKeyConfig = .defaultToggle,
                 captureHotKey: HotKeyConfig = .defaultCapture,
@@ -481,6 +659,7 @@ public struct AppSettings: Codable, Equatable {
         self.showFloatingBall = showFloatingBall
         self.saveHistory = saveHistory
         self.saveScreenshots = saveScreenshots
+        self.historyStorageLimitMB = max(0, historyStorageLimitMB)
         self.contextBudgetTokens = contextBudgetTokens
         self.hotKey = hotKey
         self.captureHotKey = captureHotKey
@@ -529,6 +708,12 @@ public struct AppSettings: Codable, Equatable {
                 capabilities.supportsReasoning = newValue
             } }
         }
+    }
+
+    public var historyStorageLimitBytes: Int? {
+        guard historyStorageLimitMB > 0 else { return nil }
+        let (bytes, overflow) = historyStorageLimitMB.multipliedReportingOverflow(by: 1_048_576)
+        return overflow ? Int.max : bytes
     }
 
     public mutating func setActiveProvider(_ id: String) {
@@ -591,6 +776,8 @@ public struct AppSettings: Codable, Equatable {
         showFloatingBall = try container.decodeIfPresent(Bool.self, forKey: .showFloatingBall) ?? true
         saveHistory = try container.decodeIfPresent(Bool.self, forKey: .saveHistory) ?? true
         saveScreenshots = try container.decodeIfPresent(Bool.self, forKey: .saveScreenshots) ?? true
+        historyStorageLimitMB = max(0, try container.decodeIfPresent(Int.self,
+                                                                      forKey: .historyStorageLimitMB) ?? 200)
         contextBudgetTokens = try container.decodeIfPresent(Int.self, forKey: .contextBudgetTokens) ?? 64_000
         hotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .hotKey) ?? .defaultToggle
         captureHotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .captureHotKey) ?? .defaultCapture
@@ -610,6 +797,7 @@ public struct AppSettings: Codable, Equatable {
         try container.encode(showFloatingBall, forKey: .showFloatingBall)
         try container.encode(saveHistory, forKey: .saveHistory)
         try container.encode(saveScreenshots, forKey: .saveScreenshots)
+        try container.encode(historyStorageLimitMB, forKey: .historyStorageLimitMB)
         try container.encode(contextBudgetTokens, forKey: .contextBudgetTokens)
         try container.encode(hotKey, forKey: .hotKey)
         try container.encode(captureHotKey, forKey: .captureHotKey)

@@ -9,7 +9,7 @@ struct ConversationListView: View {
 
     @State private var renamingID: UUID?
     @State private var draftTitle = ""
-    @State private var deleteCandidate: Conversation?
+    @State private var deleteCandidate: ConversationSummary?
     @State private var showDeleteConfirm = false
     @State private var exportedMessage: String?
     @FocusState private var renameFocused: Bool
@@ -38,7 +38,7 @@ struct ConversationListView: View {
 
             ScrollView {
                 LazyVStack(spacing: 3) {
-                    ForEach(store.sortedConversations) { conversation in
+                    ForEach(store.sortedSummaries) { conversation in
                         conversationRow(conversation)
                     }
                 }
@@ -83,7 +83,7 @@ struct ConversationListView: View {
     }
 
     @ViewBuilder
-    private func conversationRow(_ conversation: Conversation) -> some View {
+    private func conversationRow(_ conversation: ConversationSummary) -> some View {
         let isActive = conversation.id == store.activeConversationID
         HStack(spacing: 4) {
             if renamingID == conversation.id {
@@ -112,7 +112,7 @@ struct ConversationListView: View {
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
                         HStack(spacing: 5) {
-                            Text("\(conversation.messages.count) 条消息")
+                            Text("\(conversation.messageCount) 条消息")
                             Text("·")
                             Text("创建于 \(conversation.createdAt.formatted(date: .numeric, time: .shortened))")
                         }
@@ -125,7 +125,7 @@ struct ConversationListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(conversation.title)，\(conversation.messages.count) 条消息，创建于 \(conversation.createdAt.formatted(date: .numeric, time: .shortened))")
+                .accessibilityLabel("\(conversation.title)，\(conversation.messageCount) 条消息，创建于 \(conversation.createdAt.formatted(date: .numeric, time: .shortened))")
             }
 
             if renamingID != conversation.id {
@@ -172,19 +172,27 @@ struct ConversationListView: View {
         renamingID = nil
     }
 
-    private func copyMarkdown(_ conversation: Conversation) {
-        let markdown = ConversationPersistence.shared.exportMarkdown(for: conversation)
+    private func copyMarkdown(_ conversation: ConversationSummary) {
+        guard let full = store.loadConversationForExport(id: conversation.id) else {
+            exportedMessage = "复制失败：无法读取会话"
+            return
+        }
+        let markdown = ConversationPersistence.shared.exportMarkdown(for: full)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
         exportedMessage = "已复制 Markdown"
     }
 
-    private func exportMarkdown(_ conversation: Conversation) {
+    private func exportMarkdown(_ conversation: ConversationSummary) {
         guard let url = chooseSaveURL(defaultName: safeFilename(conversation.title) + ".md",
                                       contentType: UTType(filenameExtension: "md") ?? .plainText) else {
             return
         }
-        let markdown = ConversationPersistence.shared.exportMarkdown(for: conversation)
+        guard let full = store.loadConversationForExport(id: conversation.id) else {
+            exportedMessage = "导出失败：无法读取会话"
+            return
+        }
+        let markdown = ConversationPersistence.shared.exportMarkdown(for: full)
         do {
             try markdown.write(to: url, atomically: true, encoding: .utf8)
             exportedMessage = "已导出 Markdown"
@@ -193,12 +201,13 @@ struct ConversationListView: View {
         }
     }
 
-    private func exportJSON(_ conversation: Conversation) {
+    private func exportJSON(_ conversation: ConversationSummary) {
         guard let url = chooseSaveURL(defaultName: safeFilename(conversation.title) + ".json",
                                       contentType: .json) else {
             return
         }
-        guard let data = ConversationPersistence.shared.exportJSON(for: conversation) else {
+        guard let full = store.loadConversationForExport(id: conversation.id),
+              let data = ConversationPersistence.shared.exportJSON(for: full) else {
             exportedMessage = "导出失败：无法生成 JSON"
             return
         }

@@ -569,7 +569,7 @@ struct ChatView: View {
                         Button {
                             previewAttachment = item
                         } label: {
-                            Image(nsImage: item.image)
+                            Image(nsImage: item.thumbnailImage)
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 72, height: 52)
@@ -683,7 +683,7 @@ struct MessageRow: View {
                                 Button {
                                     preview = item
                                 } label: {
-                                    Image(nsImage: item.image)
+                                    Image(nsImage: item.thumbnailImage)
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 110, height: 78)
