@@ -47,6 +47,14 @@ swift build
 - 有完整 Xcode 或 CI 环境时，脚本等价于 `swift test`。
 - 当前测试覆盖：SSE 解析、DeepSeek 请求体（文本/多图/多轮/thinking）、设置 JSON 兼容性、截图附件解析。
 
+## 本地签名
+
+本机登录钥匙串里已创建 `QuickAsk Dev` 自签名 Code Signing 证书，`build.sh` 会自动使用它；没有该证书的机器（例如 CI）会回退为 ad-hoc 签名。
+
+- 使用固定签名身份后，App 的 designated requirement 不再随每次编译变化，屏幕录制授权、后续的 Keychain 授权可以复用。
+- 证书只用于本机开发，不用于对外分发；对外分发需要 Developer ID 和 notarization。
+- 如果换一台 Mac 想重新配置：在 Keychain Access 的 Certificate Assistant 中创建自签名 Code Signing 证书，命名为 `QuickAsk Dev`；不想配置也可以直接构建，脚本会回退 ad-hoc。
+
 ## 第一次使用
 
 1. 启动 `dist/QuickAsk.app`。菜单栏会出现对话框图标，屏幕右侧会出现蓝色悬浮球。
