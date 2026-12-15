@@ -2,18 +2,18 @@ import AppKit
 import Foundation
 import ImageIO
 
-enum Role: String, Codable {
+public enum Role: String, Codable {
     case user
     case assistant
 }
 
-struct Attachment: Identifiable, Equatable {
-    let id: UUID
-    let image: NSImage
-    let data: Data
-    let mime: String
+public struct Attachment: Identifiable, Equatable {
+    public let id: UUID
+    public let image: NSImage
+    public let data: Data
+    public let mime: String
 
-    init(id: UUID = UUID(), image: NSImage, data: Data, mime: String) {
+    public init(id: UUID = UUID(), image: NSImage, data: Data, mime: String) {
         self.id = id
         self.image = image
         self.data = data
@@ -21,7 +21,7 @@ struct Attachment: Identifiable, Equatable {
     }
 
     /// 将截图缩放到最长边 2200px，体积较大时自动转成 JPEG。
-    init?(data input: Data) {
+    public init?(data input: Data) {
         guard let source = CGImageSourceCreateWithData(input as CFData, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -50,21 +50,21 @@ struct Attachment: Identifiable, Equatable {
                   mime: mime)
     }
 
-    static func == (lhs: Attachment, rhs: Attachment) -> Bool {
+    public static func == (lhs: Attachment, rhs: Attachment) -> Bool {
         lhs.id == rhs.id
     }
 }
 
-struct ChatMessage: Identifiable {
-    let id: UUID
-    let role: Role
-    var text: String
-    var reasoning: String
-    var images: [Attachment]
-    var isStreaming: Bool
-    var isError: Bool
+public struct ChatMessage: Identifiable {
+    public let id: UUID
+    public let role: Role
+    public var text: String
+    public var reasoning: String
+    public var images: [Attachment]
+    public var isStreaming: Bool
+    public var isError: Bool
 
-    init(id: UUID = UUID(),
+    public init(id: UUID = UUID(),
          role: Role,
          text: String,
          reasoning: String = "",
@@ -81,16 +81,16 @@ struct ChatMessage: Identifiable {
     }
 }
 
-struct AppSettings: Codable, Equatable {
-    static let defaultSystemPrompt = "你是一个简洁、准确的中文助手。回答尽量直接，必要时分点说明；如果用户附了截图，请结合截图内容回答。"
+public struct AppSettings: Codable, Equatable {
+    public static let defaultSystemPrompt = "你是一个简洁、准确的中文助手。回答尽量直接，必要时分点说明；如果用户附了截图，请结合截图内容回答。"
 
-    var baseURL: String
-    var model: String
-    var systemPrompt: String
-    var thinkingEnabled: Bool
-    var showFloatingBall: Bool
+    public var baseURL: String
+    public var model: String
+    public var systemPrompt: String
+    public var thinkingEnabled: Bool
+    public var showFloatingBall: Bool
 
-    init(baseURL: String = "https://api.deepseek.com",
+    public init(baseURL: String = "https://api.deepseek.com",
          model: String = "deepseek-flash",
          systemPrompt: String = AppSettings.defaultSystemPrompt,
          thinkingEnabled: Bool = false,
@@ -102,7 +102,7 @@ struct AppSettings: Codable, Equatable {
         self.showFloatingBall = showFloatingBall
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? "https://api.deepseek.com"
         model = try container.decodeIfPresent(String.self, forKey: .model) ?? "deepseek-flash"

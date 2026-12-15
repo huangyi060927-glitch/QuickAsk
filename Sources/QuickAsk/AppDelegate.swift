@@ -1,4 +1,5 @@
 import AppKit
+import QuickAskCore
 import Carbon.HIToolbox
 import Combine
 import SwiftUI

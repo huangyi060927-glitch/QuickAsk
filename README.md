@@ -37,6 +37,16 @@ swift build
 .build/debug/QuickAsk --settings    # 直接打开设置
 ```
 
+## 测试
+
+```bash
+./test.sh
+```
+
+- 本机只有 CommandLineTools、没有完整 Xcode 时，脚本会自动给 Swift Testing 补上 `Testing.framework` 路径。
+- 有完整 Xcode 或 CI 环境时，脚本等价于 `swift test`。
+- 当前测试覆盖：SSE 解析、DeepSeek 请求体（文本/多图/多轮/thinking）、设置 JSON 兼容性、截图附件解析。
+
 ## 第一次使用
 
 1. 启动 `dist/QuickAsk.app`。菜单栏会出现对话框图标，屏幕右侧会出现蓝色悬浮球。
@@ -63,6 +73,8 @@ swift build
 - 若使用自定义模型名或代理地址，可在设置里修改 Base URL；模型名目前在 Picker 中固定为上面两个，需要其他模型时可改 `SettingsView.swift` 的 Picker。
 
 ## 已知限制 / 后续可做
+
+详细的不足分析和分阶段改进路线见 [ROADMAP.md](ROADMAP.md)。
 
 - 全局快捷键暂固定为 `⌥Space`，还没有做成可配置
 - 对话历史不持久化

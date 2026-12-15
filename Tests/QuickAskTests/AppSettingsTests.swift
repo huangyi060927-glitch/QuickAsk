@@ -1,0 +1,26 @@
+import AppKit
+import Testing
+@testable import QuickAskCore
+
+@Suite struct AppSettingsTests {
+    @Test func partialJSONUsesDefaults() throws {
+        let data = Data(#"{"model":"deepseek-v4-pro"}"#.utf8)
+        let settings = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(settings.model == "deepseek-v4-pro")
+        #expect(settings.baseURL == "https://api.deepseek.com")
+        #expect(settings.systemPrompt == AppSettings.defaultSystemPrompt)
+        #expect(settings.thinkingEnabled == false)
+        #expect(settings.showFloatingBall == true)
+    }
+
+    @Test func roundTrip() throws {
+        let original = AppSettings(baseURL: "https://example.com",
+                                   model: "custom-model",
+                                   systemPrompt: "prompt",
+                                   thinkingEnabled: true,
+                                   showFloatingBall: false)
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded == original)
+    }
+}

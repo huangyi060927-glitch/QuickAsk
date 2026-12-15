@@ -3,16 +3,16 @@ import Combine
 import Foundation
 
 @MainActor
-final class ChatStore: ObservableObject {
-    @Published var messages: [ChatMessage] = []
-    @Published var input: String = ""
-    @Published var attachments: [Attachment] = []
-    @Published var isStreaming = false
-    @Published var notice: String?
-    @Published private(set) var hasKey = false
-    @Published var revision = 0
+public final class ChatStore: ObservableObject {
+    @Published public var messages: [ChatMessage] = []
+    @Published public var input: String = ""
+    @Published public var attachments: [Attachment] = []
+    @Published public var isStreaming = false
+    @Published public var notice: String?
+    @Published public private(set) var hasKey = false
+    @Published public var revision = 0
 
-    @Published var settings: AppSettings {
+    @Published public var settings: AppSettings {
         didSet { persistSettings() }
     }
 
@@ -22,7 +22,7 @@ final class ChatStore: ObservableObject {
 
     private static let settingsKey = "QuickAsk.settings.v1"
 
-    init() {
+    public init() {
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             settings = decoded
@@ -34,7 +34,7 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Key
 
-    func apiKey() -> String {
+    public func apiKey() -> String {
         if let key = APIKeyStore.read(), !key.isEmpty { return key }
         if let env = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !env.isEmpty {
             return env
@@ -43,7 +43,7 @@ final class ChatStore: ObservableObject {
     }
 
     @discardableResult
-    func saveAPIKey(_ key: String) -> Bool {
+    public func saveAPIKey(_ key: String) -> Bool {
         let saved = APIKeyStore.save(key)
         hasKey = !apiKey().isEmpty
         return saved
@@ -51,12 +51,12 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Composer
 
-    var canSend: Bool {
+    public var canSend: Bool {
         hasKey && !isStreaming
             && (!input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
-    func addAttachment(_ data: Data) {
+    public func addAttachment(_ data: Data) {
         guard let attachment = Attachment(data: data) else {
             notice = "无法读取图片，请重新截图。"
             return
@@ -71,7 +71,7 @@ final class ChatStore: ObservableObject {
         revision += 1
     }
 
-    func removeAttachment(_ id: UUID) {
+    public func removeAttachment(_ id: UUID) {
         attachments.removeAll { $0.id == id }
         notice = nil
         revision += 1
@@ -79,7 +79,7 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Conversations
 
-    func send() {
+    public func send() {
         guard !isStreaming else { return }
         guard hasKey else {
             notice = "请先在设置中填入 DeepSeek API Key。"
@@ -109,7 +109,11 @@ final class ChatStore: ObservableObject {
         let currentGeneration = generation
         streamTask = Task { [weak self] in
             guard let self else { return }
-            guard let request = self.makeRequest(messages: history) else {
+            guard let request = DeepSeekRequestBuilder.makeRequest(
+                messages: history,
+                settings: self.settings,
+                apiKey: self.apiKey()
+            ) else {
                 self.fail(placeholderID: placeholder.id,
                           message: "API 地址无效，请检查设置中的 Base URL。",
                           generation: currentGeneration)
@@ -121,11 +125,11 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func stop() {
+    public func stop() {
         streamTask?.cancel()
     }
 
-    func newChat() {
+    public func newChat() {
         generation += 1
         streamTask?.cancel()
         streamTask = nil
@@ -138,68 +142,6 @@ final class ChatStore: ObservableObject {
     }
 
     // MARK: - DeepSeek request
-
-    private func makeRequest(messages: [ChatMessage]) -> URLRequest? {
-        var base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        guard !base.isEmpty else { return nil }
-        let endpoint = base.hasSuffix("/chat/completions") ? base : base + "/chat/completions"
-        guard let url = URL(string: endpoint) else { return nil }
-
-        var payloadMessages: [[String: Any]] = []
-        let systemPrompt = settings.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !systemPrompt.isEmpty {
-            payloadMessages.append(["role": "system", "content": systemPrompt])
-        }
-
-        for message in messages where !message.isError {
-            switch message.role {
-            case .user:
-                if message.images.isEmpty {
-                    payloadMessages.append(["role": "user", "content": message.text])
-                } else {
-                    var blocks: [[String: Any]] = []
-                    let text = message.text.isEmpty ? "请结合图片内容回答。" : message.text
-                    blocks.append(["type": "text", "text": text])
-                    for image in message.images {
-                        let dataURL = "data:\(image.mime);base64,\(image.data.base64EncodedString())"
-                        blocks.append([
-                            "type": "image_url",
-                            "image_url": ["url": dataURL]
-                        ])
-                    }
-                    payloadMessages.append(["role": "user", "content": blocks])
-                }
-            case .assistant:
-                if !message.text.isEmpty {
-                    payloadMessages.append(["role": "assistant", "content": message.text])
-                }
-            }
-        }
-
-        var payload: [String: Any] = [
-            "model": settings.model,
-            "messages": payloadMessages,
-            "stream": true
-        ]
-        if settings.thinkingEnabled {
-            payload["thinking"] = ["type": "enabled"]
-            payload["reasoning_effort"] = "high"
-        } else {
-            payload["thinking"] = ["type": "disabled"]
-        }
-
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 300
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(apiKey())", forHTTPHeaderField: "Authorization")
-        request.httpBody = body
-        return request
-    }
 
     private func consume(request: URLRequest, placeholderID: UUID, generation: Int) async {
         do {

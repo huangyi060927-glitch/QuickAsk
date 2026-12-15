@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickAskCore
 
 struct ChatView: View {
     @ObservedObject var controller: PanelController
