@@ -26,7 +26,7 @@
 需要 macOS 14+ 和 Xcode Command Line Tools（Swift 5.9+）。
 
 ```bash
-cd ~/Documents/deepseek-harness/修复codex
+cd ~/Documents/deepseek-harness/QuickAsk
 ./build.sh
 open dist/QuickAsk.app
 ```
@@ -75,8 +75,19 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 1. 启动 `dist/QuickAsk.app`。菜单栏会出现对话框图标，屏幕右侧会出现蓝色悬浮球。
 2. 打开设置：右键菜单栏图标 →「设置…」，或在浮窗里点齿轮。
 3. 填入 DeepSeek API Key，点「保存 Key」。Key 从 <https://platform.deepseek.com/api_keys> 获取。
-4. 截图提问时，首次使用需要允许 QuickAsk 的屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。首次授权后如果截图仍失败，重启一次 App。
+4. 截图提问时，首次使用需要允许屏幕录制权限：在浮窗里点一次「截图」触发系统授权，再到 系统设置 → 隐私与安全性 → 屏幕录制（macOS 26+ 可能显示为「屏幕与系统音频录制」）中允许 **随手问**（App 的显示名是 `随手问`，不是 QuickAsk）。首次授权后如果截图仍失败，重启一次 App。
 5. 按 `⌥Space` 唤起浮窗，输入问题，`⌘↩` 发送。
+
+### 屏幕录制权限排查
+
+- App 只有在真正请求过屏幕录制后才会出现在系统设置列表里；刚重置过权限或列表里看不到时，先在浮窗里点一次「截图」。只点首次引导里的「打开系统设置」不会让 App 出现。
+- 移动 App 位置、更换签名证书或从 ad-hoc 切换到固定证书后，旧的 TCC 授权会失效；系统还可能记住旧路径而不再弹窗。退出 App 后执行：
+
+  ```bash
+  tccutil reset ScreenCapture com.quickask.app
+  ```
+
+  重新打开 `dist/QuickAsk.app`，点「截图」重新授权，并按系统提示重启 App。
 
 ## 数据与存储
 
