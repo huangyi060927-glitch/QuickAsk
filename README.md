@@ -27,7 +27,8 @@ cd ~/Documents/deepseek-harness/修复codex
 open dist/QuickAsk.app
 ```
 
-`build.sh` 会执行 `swift build -c release`，然后把二进制、`Info.plist`、`PkgInfo` 组装成 `dist/QuickAsk.app`，并做 ad-hoc 签名。
+`build.sh` 默认构建 Universal 二进制（arm64 + x86_64），打包 `AppIcon.icns`、`Info.plist`、`PkgInfo` 到 `dist/QuickAsk.app`，并使用本地签名身份（没有则回退 ad-hoc）。  
+如果只是本地快速迭代，可以设置 `QUICKASK_FAST_BUILD=1 ./build.sh` 只构建当前机器架构。
 
 开发时也可以直接跑：
 
@@ -46,6 +47,16 @@ swift build
 - 本机只有 CommandLineTools、没有完整 Xcode 时，脚本会自动给 Swift Testing 补上 `Testing.framework` 路径。
 - 有完整 Xcode 或 CI 环境时，脚本等价于 `swift test`。
 - 当前测试覆盖：SSE 解析、DeepSeek 请求体（文本/多图/多轮/thinking）、设置 JSON 兼容性、截图附件解析。
+
+## 图标
+
+App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
+
+```bash
+./scripts/make-icon.sh   # 生成 Resources/AppIcon.icns
+```
+
+源图由 `scripts/make-icon.swift` 用 AppKit 绘制：蓝色圆角底 + 白色气泡 + “问”。
 
 ## 本地签名
 
@@ -86,7 +97,6 @@ swift build
 
 - 全局快捷键暂固定为 `⌥Space`，还没有做成可配置
 - 对话历史不持久化
-- 没有 App 图标（`Info.plist` 里没有 `CFBundleIconFile`）
 - 未签名/未公证，仅适合本机使用；正式分发需要 Developer ID
 - 没有开机自启（`SMAppService`）
 - 没有把问题再次发送到 Codex 对话的按钮
