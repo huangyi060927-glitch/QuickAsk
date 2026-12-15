@@ -114,7 +114,7 @@ struct ConversationListView: View {
                         HStack(spacing: 5) {
                             Text("\(conversation.messages.count) 条消息")
                             Text("·")
-                            Text(conversation.updatedAt, style: .relative)
+                            Text("创建于 \(conversation.createdAt.formatted(date: .numeric, time: .shortened))")
                         }
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.muted)
@@ -125,7 +125,7 @@ struct ConversationListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(conversation.title)，\(conversation.messages.count) 条消息")
+                .accessibilityLabel("\(conversation.title)，\(conversation.messages.count) 条消息，创建于 \(conversation.createdAt.formatted(date: .numeric, time: .shortened))")
             }
 
             if renamingID != conversation.id {
