@@ -43,13 +43,35 @@ final class HotKey {
             }
         }
     }
+
+    /// 所有快捷键共用同一个 Carbon 事件类型；每个 handler 必须核对事件里的
+    /// EventHotKeyID，否则先收到事件的 handler 会把所有快捷键都当成自己的。
+    fileprivate func handle(event: EventRef?) -> OSStatus {
+        guard let event else { return OSStatus(eventNotHandledErr) }
+        var pressedID = EventHotKeyID(signature: 0, id: 0)
+        let status = GetEventParameter(
+            event,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
+            nil,
+            MemoryLayout<EventHotKeyID>.size,
+            nil,
+            &pressedID
+        )
+        guard status == noErr,
+              pressedID.signature == id.signature,
+              pressedID.id == id.id else {
+            return OSStatus(eventNotHandledErr)
+        }
+        handlePressed()
+        return noErr
+    }
 }
 
 private func hotKeyCallback(_ nextHandler: EventHandlerCallRef?,
                             _ event: EventRef?,
                             _ userData: UnsafeMutableRawPointer?) -> OSStatus {
-    guard let userData else { return noErr }
+    guard let userData else { return OSStatus(eventNotHandledErr) }
     let hotKey = Unmanaged<HotKey>.fromOpaque(userData).takeUnretainedValue()
-    hotKey.handlePressed()
-    return noErr
+    return hotKey.handle(event: event)
 }
