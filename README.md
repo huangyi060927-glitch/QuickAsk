@@ -2,8 +2,6 @@
 
 一个独立的 macOS 悬浮问答小工具：全局快捷键唤起、菜单栏常驻、可选悬浮球，直接在浮窗里与 DeepSeek 多轮对话，支持截图提问。
 
-这是从 Codex 插件 `QuickAsk` 拆分出来的独立 App，不再依赖 Codex 对话，也不再受 Codex 账号容量限制影响。原来的 Codex 插件仍保留在 `~/Documents/Codex/2026-12-14/w-x/outputs/QuickAsk/plugins/quickask`，两者互不干扰。
-
 ## 已实现
 
 - `⌥Space` 全局快捷键：显示 / 收起浮窗（Carbon 注册，不需要辅助功能权限）
