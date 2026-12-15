@@ -36,7 +36,7 @@ struct SettingsView: View {
                                 .foregroundStyle(saveFailed ? .red : .green)
                         }
                     }
-                    Text("Key 保存在本机 Application Support 下，权限 0600；只用于直连 DeepSeek API。")
+                    Text("Key 保存在 macOS 登录钥匙串中，仅用于直连 DeepSeek API。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }

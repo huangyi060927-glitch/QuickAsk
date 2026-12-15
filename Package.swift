@@ -14,7 +14,8 @@ let package = Package(
             path: "Sources/QuickAskCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("Combine")
+                .linkedFramework("Combine"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

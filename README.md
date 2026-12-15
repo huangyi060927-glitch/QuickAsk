@@ -65,8 +65,8 @@ swift build
 
 ## 数据与存储
 
-- API Key：`~/Library/Application Support/QuickAsk/api_key`，文件权限 `0600`。
-  （开发阶段暂时用文件存储；等有稳定的 Developer ID 签名后再换成 Keychain，避免每次 ad-hoc 重新签名后 Keychain 弹授权框。）
+- API Key：macOS 登录钥匙串（service `com.quickask.app`，account `deepseek-api-key`）。
+  如果旧版本还留有 `~/Library/Application Support/QuickAsk/api_key`，启动时会自动迁移进 Keychain 并删除旧文件。
 - 设置：`UserDefaults`（bundle id `com.quickask.app`）。
 - 截图：系统临时目录 `QuickAsk-<uuid>/selection.png`，读完后删除。
 - 对话历史：仅当前进程内存，退出 App 后清空（后续可加本地持久化）。
