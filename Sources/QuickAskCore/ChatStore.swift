@@ -9,7 +9,14 @@ public final class ChatStore: ObservableObject {
     @Published public var input: String = ""
     @Published public var attachments: [Attachment] = []
     @Published public var isStreaming = false
-    @Published public var notice: String?
+    @Published public var notice: String? {
+        didSet {
+            if notice != oldValue {
+                noticeKind = .info
+            }
+        }
+    }
+    @Published public var noticeKind: NoticeKind = .info
     @Published public var shortcutError: String?
     @Published public private(set) var hasKey = false
     @Published public var revision = 0
@@ -142,6 +149,33 @@ public final class ChatStore: ObservableObject {
         attachments.removeAll { $0.id == id }
         notice = nil
         revision += 1
+    }
+
+    /// 从剪贴板或拖放接收图片。文件 URL 会读取文件内容，其它条目按图片数据类型读取。
+    public func addImages(from providers: [NSItemProvider]) {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier("public.file-url") {
+                provider.loadDataRepresentation(forTypeIdentifier: "public.file-url") { [weak self] data, _ in
+                    guard let data,
+                          let url = URL(dataRepresentation: data, relativeTo: nil),
+                          let fileData = try? Data(contentsOf: url) else { return }
+                    DispatchQueue.main.async {
+                        self?.addAttachment(fileData)
+                    }
+                }
+                continue
+            }
+            let types = ["public.png", "public.tiff", "public.jpeg", "public.image"]
+            guard let type = types.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) else {
+                continue
+            }
+            provider.loadDataRepresentation(forTypeIdentifier: type) { [weak self] data, _ in
+                guard let data else { return }
+                DispatchQueue.main.async {
+                    self?.addAttachment(data)
+                }
+            }
+        }
     }
 
     // MARK: - Sending

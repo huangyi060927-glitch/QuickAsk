@@ -1,9 +1,34 @@
 import AppKit
 import Foundation
 
+enum ScreenCaptureMode: String, CaseIterable, Identifiable {
+    case region
+    case window
+    case fullScreen
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .region: return "区域截图"
+        case .window: return "窗口截图"
+        case .fullScreen: return "整屏截图"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .region: return "viewfinder"
+        case .window: return "macwindow"
+        case .fullScreen: return "rectangle.inset.filled"
+        }
+    }
+}
+
 enum ScreenCapture {
-    /// 调用系统交互式框选截图，返回 PNG 数据；用户按 Esc 取消时返回 nil。
-    static func capture(completion: @escaping (Data?) -> Void) {
+    /// 调用系统截图（区域 / 窗口 / 整屏），返回 PNG 数据；取消时返回 nil。
+    static func capture(mode: ScreenCaptureMode = .region,
+                        completion: @escaping (Data?) -> Void) {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory
             .appendingPathComponent("QuickAsk-\(UUID().uuidString)", isDirectory: true)
@@ -20,7 +45,17 @@ enum ScreenCapture {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-i", "-s", "-x", "-t", "png", file.path]
+        var arguments = ["-x", "-t", "png"]
+        switch mode {
+        case .region:
+            arguments = ["-i", "-s"] + arguments
+        case .window:
+            arguments = ["-i", "-w"] + arguments
+        case .fullScreen:
+            break
+        }
+        arguments.append(file.path)
+        process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { _ in

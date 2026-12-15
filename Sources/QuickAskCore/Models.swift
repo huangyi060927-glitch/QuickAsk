@@ -7,6 +7,11 @@ public enum Role: String, Codable {
     case assistant
 }
 
+public enum NoticeKind: Equatable {
+    case info
+    case screenRecordingPermission
+}
+
 public struct Attachment: Identifiable, Equatable {
     public let id: UUID
     public let image: NSImage

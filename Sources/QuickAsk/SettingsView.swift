@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import QuickAskCore
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct SettingsView: View {
     @State private var testFailed = false
     @State private var showClearHistoryConfirm = false
     @State private var shortcutMessage: String?
+    @State private var screenRecordingGranted = false
 
     var body: some View {
         ScrollView {
@@ -151,6 +153,35 @@ struct SettingsView: View {
 
                 Divider()
 
+                Text("屏幕录制权限")
+                    .font(.system(size: 15, weight: .semibold))
+
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(screenRecordingGranted ? Color.green : Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text(screenRecordingGranted ? "已授权" : "未授权")
+                            .font(.system(size: 12))
+                    }
+                    Spacer()
+                    Button("刷新状态") {
+                        screenRecordingGranted = CGPreflightScreenCaptureAccess()
+                    }
+                    Button("请求权限") {
+                        requestScreenRecording()
+                    }
+                    Button("打开系统设置") {
+                        openScreenRecordingSettings()
+                    }
+                }
+                Text("系统设置里显示名为“随手问”（不是 QuickAsk）；首次点“截图”或“请求权限”会触发系统授权。授权后可能需要重启 App。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Divider()
+
                 Text("快捷键")
                     .font(.system(size: 15, weight: .semibold))
 
@@ -199,6 +230,24 @@ struct SettingsView: View {
                 apiKey = store.apiKey()
                 loaded = true
             }
+            screenRecordingGranted = CGPreflightScreenCaptureAccess()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            screenRecordingGranted = CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    private func requestScreenRecording() {
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        screenRecordingGranted = CGPreflightScreenCaptureAccess()
+        openScreenRecordingSettings()
+    }
+
+    private func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
         }
     }
 

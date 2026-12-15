@@ -1,6 +1,8 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
 import QuickAskCore
+import UniformTypeIdentifiers
 
 private struct BottomYPreferenceKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
@@ -16,6 +18,8 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @State private var isNearBottom = true
     @State private var showConversationList = false
+    @State private var isDropTargeted = false
+    @State private var previewAttachment: Attachment?
 
     init(controller: PanelController) {
         self.controller = controller
@@ -40,6 +44,23 @@ struct ChatView: View {
         }
         .onChange(of: controller.panelIsVisible) { _, visible in
             if visible { focusInput() }
+        }
+        .onDrop(of: [UTType.fileURL, UTType.image], isTargeted: $isDropTargeted) { providers in
+            store.addImages(from: providers)
+            return true
+        }
+        .sheet(item: $previewAttachment) { attachment in
+            AttachmentPreviewView(attachment: attachment) {
+                previewAttachment = nil
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(Theme.blue, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -163,10 +184,7 @@ struct ChatView: View {
                             }
                         }
                         if let notice = store.notice {
-                            Text(notice)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 4)
+                            noticeBanner(notice)
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
@@ -231,6 +249,33 @@ struct ChatView: View {
         }
     }
 
+    @ViewBuilder
+    private func noticeBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.orange)
+                .padding(.top, 1)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if store.noticeKind == .screenRecordingPermission {
+                Button("打开系统设置") {
+                    openScreenRecordingSettings()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.blue)
+                .accessibilityLabel("打开系统设置的屏幕录制权限页面")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+    }
+
     private var isUserScrollEvent: Bool {
         guard let event = NSApp.currentEvent else { return false }
         switch event.type {
@@ -286,9 +331,9 @@ struct ChatView: View {
                 OnboardingStepRow(
                     number: 2,
                     title: "允许屏幕录制",
-                    detail: "只在点“截图”时需要；首次会弹出系统授权。",
+                    detail: "只在截图时需要；系统设置里显示名为“随手问”，授权后可能需要重启 App。",
                     buttonTitle: "打开系统设置",
-                    buttonAction: { openScreenRecordingSettings() }
+                    buttonAction: { requestScreenRecordingAccess() }
                 )
                 OnboardingStepRow(
                     number: 3,
@@ -316,6 +361,13 @@ struct ChatView: View {
         }
     }
 
+    private func requestScreenRecordingAccess() {
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        openScreenRecordingSettings()
+    }
+
     // MARK: - Composer
 
     private var composer: some View {
@@ -338,17 +390,29 @@ struct ChatView: View {
                     .padding(.vertical, 8)
                     .frame(height: 62)
                     .focused($inputFocused)
+                    .help("支持直接粘贴或拖入图片")
+                    .onPasteCommand(of: [UTType.image]) { providers in
+                        store.addImages(from: providers)
+                    }
             }
             .background(Color(white: 0.975), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
 
             HStack(spacing: 10) {
-                Button {
-                    controller.capture()
+                Menu {
+                    ForEach(ScreenCaptureMode.allCases) { mode in
+                        Button {
+                            controller.capture(mode: mode)
+                        } label: {
+                            Label(mode.title, systemImage: mode.systemImage)
+                        }
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "scissors")
                         Text("截图")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.blue)
@@ -356,9 +420,11 @@ struct ChatView: View {
                     .frame(height: 32)
                     .background(Theme.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .disabled(store.isStreaming)
-                .help("框选屏幕截图（\(store.settings.captureHotKey.display)）；可连续添加多张")
+                .help("截图模式（\(store.settings.captureHotKey.display) 直接区域截图）；可连续添加多张")
 
                 Text("⌘↩ 发送 · \(store.settings.model)")
                     .font(.system(size: 11))
@@ -455,12 +521,18 @@ struct ChatView: View {
             HStack(spacing: 8) {
                 ForEach(store.attachments) { item in
                     ZStack(alignment: .topTrailing) {
-                        Image(nsImage: item.image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 72, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+                        Button {
+                            previewAttachment = item
+                        } label: {
+                            Image(nsImage: item.image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 72, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("预览图片")
                         Button {
                             store.removeAttachment(item.id)
                         } label: {
@@ -472,6 +544,7 @@ struct ChatView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(3)
+                        .accessibilityLabel("移除图片")
                     }
                 }
             }
@@ -536,12 +609,20 @@ struct MessageRow: View {
     let message: ChatMessage
     var canRegenerate: Bool = false
     var onRegenerate: (() -> Void)?
+    @State private var preview: Attachment?
 
     var body: some View {
-        if message.role == .user {
-            userRow
-        } else {
-            assistantRow
+        Group {
+            if message.role == .user {
+                userRow
+            } else {
+                assistantRow
+            }
+        }
+        .sheet(item: $preview) { attachment in
+            AttachmentPreviewView(attachment: attachment) {
+                preview = nil
+            }
         }
     }
 
@@ -553,12 +634,18 @@ struct MessageRow: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(message.images) { item in
-                                Image(nsImage: item.image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 110, height: 78)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                                Button {
+                                    preview = item
+                                } label: {
+                                    Image(nsImage: item.image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 110, height: 78)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("预览图片")
                             }
                         }
                     }
