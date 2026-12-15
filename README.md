@@ -103,7 +103,7 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 
 - 全局快捷键暂固定为 `⌥Space`，还没有做成可配置
 - 对话历史不持久化
-- 未签名/未公证，仅适合本机使用；正式分发需要 Developer ID
+- 使用本地自签名证书，未公证；仅适合本机使用，正式分发需要 Developer ID 和公证
 - 没有开机自启（`SMAppService`）
 - 没有把问题再次发送到 Codex 对话的按钮
 - 没有文本选中后弹出工具栏、OCR、网页搜索、文件上传等豆包里的高级能力
@@ -111,18 +111,26 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 ## 目录结构
 
 ```text
+Sources/QuickAskCore/
+├── ChatStore.swift          # 多轮会话、流式消费、重试/重新生成
+├── DeepSeekClient.swift     # SSE 客户端、重试循环、测试连接
+├── DeepSeekRequest.swift    # 请求体构建
+├── DeepSeekRetryPolicy.swift  # 重试分类与退避
+├── KeychainStore.swift      # Keychain 读写
+├── APIKeyStore.swift        # 旧文件 Key 的迁移
+└── Models.swift             # ChatMessage / Attachment / AppSettings
 Sources/QuickAsk/
-├── main.swift             # NSApplication 启动
-├── AppDelegate.swift      # 菜单栏、快捷键、菜单、设置窗、悬浮球生命周期
-├── PanelController.swift  # 浮窗面板、截图流程
-├── ChatView.swift         # 浮窗 UI（消息、输入、附件）
-├── SettingsView.swift     # 设置 UI
-├── ChatStore.swift        # 多轮会话、流式消费、请求构建
-├── DeepSeekClient.swift   # DeepSeek SSE 客户端
-├── HotKey.swift           # Carbon 全局快捷键
-├── FloatingBall.swift     # 悬浮球
-├── ScreenCapture.swift    # 调用系统 screencapture
-├── APIKeyStore.swift      # API Key 文件存储
-├── Models.swift           # ChatMessage / Attachment / AppSettings
-└── Theme.swift            # 颜色
+├── main.swift               # NSApplication 启动
+├── AppDelegate.swift        # 菜单栏、快捷键、菜单、设置窗、悬浮球生命周期
+├── PanelController.swift    # 浮窗面板、截图流程
+├── ChatView.swift           # 浮窗 UI（消息、输入、附件）
+├── SettingsView.swift       # 设置 UI
+├── HotKey.swift             # Carbon 全局快捷键
+├── FloatingBall.swift       # 悬浮球
+├── ScreenCapture.swift      # 调用系统 screencapture
+└── Theme.swift              # 颜色
+Tests/QuickAskTests/         # SSE、请求体、设置、附件、重试策略测试
+Resources/AppIcon.icns       # App 图标
+scripts/make-icon.*          # 图标生成脚本
+.github/workflows/ci.yml     # GitHub Actions
 ```
