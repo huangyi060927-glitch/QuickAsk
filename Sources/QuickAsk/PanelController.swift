@@ -32,6 +32,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var panelIsVisible = false
     private(set) var isCapturing = false
     private var cancellables = Set<AnyCancellable>()
+    private var returnKeyMonitor: Any?
 
     init(store: ChatStore) {
         self.store = store
@@ -73,6 +74,20 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
                 self?.panel.appearance = appearance.nsAppearance
             }
             .store(in: &cancellables)
+
+        returnKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let consume = MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.handleReturnKey(event)
+            }
+            return consume ? nil : event
+        }
+    }
+
+    deinit {
+        if let returnKeyMonitor {
+            NSEvent.removeMonitor(returnKeyMonitor)
+        }
     }
 
     var isVisible: Bool { panelIsVisible }
@@ -96,6 +111,37 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func toggle() {
         if panelIsVisible { hide() } else { show() }
+    }
+
+    /// 设置“回车发送”时，截获输入框里的普通 Return；Shift/⌘/⌥/⌃ 组合和
+    /// 中文输入法组合中的 Return 都交回系统处理。
+    private func handleReturnKey(_ event: NSEvent) -> Bool {
+        guard event.window === panel,
+              store.settings.sendOnReturn else { return false }
+        guard let textView = event.window?.firstResponder as? NSTextView else { return false }
+
+        let hasContent = !store.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !store.attachments.isEmpty
+        let flags = event.modifierFlags
+        let disposition = ReturnKeyPolicy.disposition(
+            sendOnReturn: store.settings.sendOnReturn,
+            keyCode: event.keyCode,
+            isComposing: textView.hasMarkedText(),
+            hasShift: flags.contains(.shift),
+            hasCommand: flags.contains(.command),
+            hasOption: flags.contains(.option),
+            hasControl: flags.contains(.control),
+            hasContent: hasContent
+        )
+        switch disposition {
+        case .passThrough:
+            return false
+        case .consume:
+            return true
+        case .send:
+            store.send()
+            return true
+        }
     }
 
     func openSettings() {

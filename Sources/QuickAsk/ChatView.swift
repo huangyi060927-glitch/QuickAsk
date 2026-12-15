@@ -464,7 +464,9 @@ struct ChatView: View {
                       ? "截图模式（\(store.settings.captureHotKey.display) 直接区域截图）；可连续添加多张"
                       : "当前模型不支持图片输入，请先在设置中切换模型或打开“支持图片输入”")
 
-                Text("⌘↩ 发送 · \(store.settings.model)")
+                Text(store.settings.sendOnReturn
+                     ? "回车发送 · Shift↩ 换行 · \(store.settings.model)"
+                     : "⌘↩ 发送 · \(store.settings.model)")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)

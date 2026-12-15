@@ -16,7 +16,7 @@
 - 深度思考：DeepSeek 使用 `thinking` + `reasoning_effort`，OpenAI 兼容服务在模型声明支持时使用 `reasoning_effort`；思考过程可折叠查看
 - 外观：跟随系统 / 浅色 / 深色，颜色、面板、代码块自适应；为按钮、输入框、附件、图片预览等补充 VoiceOver 标签，并尊重“减少动态效果”
 - 置顶开关（默认置顶，跨 Space、全屏辅助显示）
-- `⌘↩` 发送；生成中可点「停止」，或按 `Esc` 先停止生成，再按 `Esc` 收起浮窗
+- 发送方式：默认 `⌘↩` 发送、回车换行；可在设置里切换为回车发送、`Shift+↩` 换行；生成中可点「停止」，或按 `Esc` 先停止生成，再按 `Esc` 收起浮窗
 - 设置窗口覆盖模型服务、API Key、模型能力、系统提示词、上下文预算、历史/隐私、屏幕录制权限、快捷键和外观
 - 流式输出批量刷新（约 20fps）；接近底部时自动跟随，向上翻看时不会强制拉回，并可点“回到底部”
 - 网络错误自动重试：对 429 / 5xx / 超时最多自动重试 2 次（有 Retry-After 且不超过 15 秒时按其等待）
@@ -80,7 +80,7 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 2. 打开设置：右键菜单栏图标 →「设置…」，或在浮窗里点齿轮。
 3. 默认选中 DeepSeek 服务，填入 API Key 并点「保存 Key」。Key 从 <https://platform.deepseek.com/api_keys> 获取。需要其它服务时，在设置里添加 OpenAI 兼容 Provider，填写 Base URL、模型名和对应 Key，并按服务实际能力设置“支持图片输入 / 支持深度思考”。
 4. 截图提问时，首次使用需要允许屏幕录制权限：在浮窗里点一次「截图」触发系统授权，再到 系统设置 → 隐私与安全性 → 屏幕录制（macOS 26+ 可能显示为「屏幕与系统音频录制」）中允许 **随手问**（App 的显示名是 `随手问`，不是 QuickAsk）。首次授权后如果截图仍失败，重启一次 App。
-5. 按 `⌥Space` 唤起浮窗，输入问题，`⌘↩` 发送。
+5. 按 `⌥Space` 唤起浮窗，输入问题，`⌘↩` 发送。如果更习惯回车发送，可在设置的“输入”里选择“发送（Shift+↩ 换行）”。
 6. 浮窗标题处可打开会话列表；标题栏的“新对话”按钮会保留当前会话并创建一个新会话。截图快捷键、全局快捷键和外观都可以在设置里调整。
 
 ### 屏幕录制权限排查
@@ -131,6 +131,7 @@ Sources/QuickAskCore/
 ├── ChatStore.swift          # 多轮会话、流式消费、重试/重新生成
 ├── ConversationPersistence.swift  # 会话 JSON + 图片附件持久化与导出
 ├── ContextBudget.swift      # token 估算与上下文裁剪
+├── ReturnKeyPolicy.swift    # 回车发送 / 换行行为
 ├── DeepSeekClient.swift     # SSE 客户端、重试循环、测试连接
 ├── DeepSeekRequest.swift    # 请求体构建
 ├── DeepSeekRetryPolicy.swift  # 重试分类与退避

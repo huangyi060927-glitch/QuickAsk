@@ -26,6 +26,8 @@ struct SettingsView: View {
                 Divider()
                 modelCapabilitiesSection
                 Divider()
+                inputSection
+                Divider()
                 appearanceSection
                 Divider()
                 systemPromptSection
@@ -275,6 +277,30 @@ struct SettingsView: View {
     }
 
     // MARK: - System prompt
+
+    private var inputSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("输入")
+                .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 8) {
+                Text("回车键")
+                    .frame(width: 76, alignment: .leading)
+                Picker("", selection: $store.settings.sendOnReturn) {
+                    Text("换行（⌘↩ 发送）").tag(false)
+                    Text("发送（Shift+↩ 换行）").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 300)
+                .accessibilityLabel("回车键行为")
+            }
+            Text(store.settings.sendOnReturn
+                 ? "当前：回车发送消息，Shift+回车换行，⌘↩ 仍然发送。"
+                 : "当前：回车换行，⌘↩ 发送。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 10) {

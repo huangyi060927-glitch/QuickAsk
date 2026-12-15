@@ -438,6 +438,7 @@ public struct AppSettings: Codable, Equatable {
         case hotKey
         case captureHotKey
         case appearance
+        case sendOnReturn
     }
 
     public private(set) var providers: [ProviderProfile]
@@ -451,6 +452,7 @@ public struct AppSettings: Codable, Equatable {
     public var hotKey: HotKeyConfig
     public var captureHotKey: HotKeyConfig
     public var appearance: AppearanceMode
+    public var sendOnReturn: Bool
 
     public init(baseURL: String = "https://api.deepseek.com",
                 model: String = "deepseek-flash",
@@ -464,7 +466,8 @@ public struct AppSettings: Codable, Equatable {
                 captureHotKey: HotKeyConfig = .defaultCapture,
                 providers: [ProviderProfile]? = nil,
                 activeProviderID: String? = nil,
-                appearance: AppearanceMode = .system) {
+                appearance: AppearanceMode = .system,
+                sendOnReturn: Bool = false) {
         if let providers, !providers.isEmpty {
             self.providers = providers
             self.activeProviderID = activeProviderID ?? providers[0].id
@@ -482,6 +485,7 @@ public struct AppSettings: Codable, Equatable {
         self.hotKey = hotKey
         self.captureHotKey = captureHotKey
         self.appearance = appearance
+        self.sendOnReturn = sendOnReturn
     }
 
     public var activeProvider: ProviderProfile {
@@ -591,6 +595,7 @@ public struct AppSettings: Codable, Equatable {
         hotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .hotKey) ?? .defaultToggle
         captureHotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .captureHotKey) ?? .defaultCapture
         appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
+        sendOnReturn = try container.decodeIfPresent(Bool.self, forKey: .sendOnReturn) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -609,5 +614,6 @@ public struct AppSettings: Codable, Equatable {
         try container.encode(hotKey, forKey: .hotKey)
         try container.encode(captureHotKey, forKey: .captureHotKey)
         try container.encode(appearance, forKey: .appearance)
+        try container.encode(sendOnReturn, forKey: .sendOnReturn)
     }
 }

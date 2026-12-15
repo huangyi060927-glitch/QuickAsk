@@ -17,6 +17,7 @@ import Testing
         #expect(settings.hotKey == .defaultToggle)
         #expect(settings.captureHotKey == .defaultCapture)
         #expect(settings.appearance == .system)
+        #expect(settings.sendOnReturn == false)
     }
 
     @Test func roundTrip() throws {
@@ -39,5 +40,14 @@ import Testing
         #expect(decoded == settings)
         #expect(decoded.saveHistory == false)
         #expect(decoded.saveScreenshots == false)
+    }
+
+    @Test func sendOnReturnRoundTrip() throws {
+        var settings = AppSettings()
+        settings.sendOnReturn = true
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.sendOnReturn == true)
+        #expect(decoded == settings)
     }
 }
