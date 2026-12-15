@@ -148,6 +148,7 @@ public struct AppSettings: Codable, Equatable {
     public var showFloatingBall: Bool
     public var saveHistory: Bool
     public var saveScreenshots: Bool
+    public var contextBudgetTokens: Int
 
     public init(baseURL: String = "https://api.deepseek.com",
                 model: String = "deepseek-flash",
@@ -155,7 +156,8 @@ public struct AppSettings: Codable, Equatable {
                 thinkingEnabled: Bool = false,
                 showFloatingBall: Bool = true,
                 saveHistory: Bool = true,
-                saveScreenshots: Bool = true) {
+                saveScreenshots: Bool = true,
+                contextBudgetTokens: Int = 64_000) {
         self.baseURL = baseURL
         self.model = model
         self.systemPrompt = systemPrompt
@@ -163,6 +165,7 @@ public struct AppSettings: Codable, Equatable {
         self.showFloatingBall = showFloatingBall
         self.saveHistory = saveHistory
         self.saveScreenshots = saveScreenshots
+        self.contextBudgetTokens = contextBudgetTokens
     }
 
     public init(from decoder: Decoder) throws {
@@ -174,5 +177,6 @@ public struct AppSettings: Codable, Equatable {
         showFloatingBall = try container.decodeIfPresent(Bool.self, forKey: .showFloatingBall) ?? true
         saveHistory = try container.decodeIfPresent(Bool.self, forKey: .saveHistory) ?? true
         saveScreenshots = try container.decodeIfPresent(Bool.self, forKey: .saveScreenshots) ?? true
+        contextBudgetTokens = try container.decodeIfPresent(Int.self, forKey: .contextBudgetTokens) ?? 64_000
     }
 }

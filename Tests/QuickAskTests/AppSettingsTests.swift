@@ -13,6 +13,7 @@ import Testing
         #expect(settings.showFloatingBall == true)
         #expect(settings.saveHistory == true)
         #expect(settings.saveScreenshots == true)
+        #expect(settings.contextBudgetTokens == 64_000)
     }
 
     @Test func roundTrip() throws {

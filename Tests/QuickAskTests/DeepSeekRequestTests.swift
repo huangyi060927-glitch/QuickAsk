@@ -72,6 +72,7 @@ import Testing
         let json = try body(of: request)
         #expect(json["model"] as? String == "deepseek-flash")
         #expect(json["stream"] as? Bool == true)
+        #expect((json["stream_options"] as? [String: Any])?["include_usage"] as? Bool == true)
         #expect((json["thinking"] as? [String: Any])?["type"] as? String == "disabled")
         #expect(json["reasoning_effort"] == nil)
 

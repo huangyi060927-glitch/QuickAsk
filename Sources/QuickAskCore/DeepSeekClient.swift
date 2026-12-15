@@ -3,6 +3,7 @@ import Foundation
 struct DeepSeekStreamEvent: Sendable {
     var content: String?
     var reasoning: String?
+    var usage: TokenUsage?
 }
 
 enum DeepSeekError: LocalizedError {
@@ -128,14 +129,28 @@ enum DeepSeekClient {
                                        retryAfter: retryAfter)
         }
 
-        guard let choices = object["choices"] as? [[String: Any]],
-              let delta = choices.first?["delta"] as? [String: Any]
-        else { return nil }
+        var content: String?
+        var reasoning: String?
+        if let choices = object["choices"] as? [[String: Any]],
+           let delta = choices.first?["delta"] as? [String: Any] {
+            content = delta["content"] as? String
+            reasoning = delta["reasoning_content"] as? String
+        }
 
-        let content = delta["content"] as? String
-        let reasoning = delta["reasoning_content"] as? String
-        guard content != nil || reasoning != nil else { return nil }
-        return DeepSeekStreamEvent(content: content, reasoning: reasoning)
+        var usage: TokenUsage?
+        if let usageDictionary = object["usage"] as? [String: Any],
+           let promptTokens = usageDictionary["prompt_tokens"] as? Int,
+           let completionTokens = usageDictionary["completion_tokens"] as? Int {
+            let total = usageDictionary["total_tokens"] as? Int
+                ?? promptTokens + completionTokens
+            usage = TokenUsage(promptTokens: promptTokens,
+                               completionTokens: completionTokens,
+                               totalTokens: total,
+                               estimated: false)
+        }
+
+        guard content != nil || reasoning != nil || usage != nil else { return nil }
+        return DeepSeekStreamEvent(content: content, reasoning: reasoning, usage: usage)
     }
 
     static func extractErrorMessage(from data: Data) -> String? {

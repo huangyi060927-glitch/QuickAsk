@@ -27,13 +27,22 @@ import Testing
         #expect(event?.reasoning == "想")
     }
 
-    @Test func ignoreEmptyAndUsageOnlyChunks() throws {
+    @Test func ignoreEmptyChoicesButKeepUsage() throws {
         let empty = try DeepSeekClient.parsePayload(
-            #"{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"total_tokens":10}}"#
+            #"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#
         )
         #expect(empty == nil)
         let noChoices = try DeepSeekClient.parsePayload(#"{"choices":[]}"#)
         #expect(noChoices == nil)
+        let usage = try DeepSeekClient.parsePayload(
+            #"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#
+        )
+        #expect(usage?.content == nil)
+        #expect(usage?.reasoning == nil)
+        #expect(usage?.usage == TokenUsage(promptTokens: 10,
+                                            completionTokens: 5,
+                                            totalTokens: 15,
+                                            estimated: false))
     }
 
     @Test func streamErrorIsSurfaced() {

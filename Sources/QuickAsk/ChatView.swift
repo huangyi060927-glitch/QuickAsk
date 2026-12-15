@@ -401,6 +401,8 @@ struct ChatView: View {
                 }
             }
 
+            contextStatus
+
             HStack(spacing: 5) {
                 Image(systemName: "lock").font(.system(size: 9))
                 Text("草稿仅保存在本机；发送后提问和截图会交给 DeepSeek 处理")
@@ -411,6 +413,41 @@ struct ChatView: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 14)
+    }
+
+    private var contextStatus: some View {
+        let estimate = store.contextEstimateTokens
+        let budget = max(1, store.settings.contextBudgetTokens)
+        let overBudget = estimate > budget
+        return HStack(spacing: 6) {
+            Image(systemName: overBudget ? "exclamationmark.triangle" : "chart.bar.xaxis")
+                .font(.system(size: 9))
+                .foregroundStyle(overBudget ? Color.orange : Theme.muted)
+            Text("上下文约 \(Self.compactTokenCount(estimate)) / \(Self.compactTokenCount(budget)) tokens")
+                .foregroundStyle(overBudget ? Color.orange : Theme.muted)
+            if store.conversationTokenUsage > 0 {
+                Text("· 本会话 \(Self.compactTokenCount(store.conversationTokenUsage)) tokens")
+                    .foregroundStyle(Theme.muted)
+            }
+            if store.contextOmittedCount > 0 {
+                Text("· 已省略 \(store.contextOmittedCount) 条较早消息")
+                    .foregroundStyle(.orange)
+            } else if overBudget {
+                Text("· 发送时会省略较早消息")
+                    .foregroundStyle(.orange)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 10))
+        .help("本地估算仅供参考；实际消耗以 API 返回的 usage 为准。")
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func compactTokenCount(_ value: Int) -> String {
+        if value >= 1_000 {
+            return String(format: "%.1fk", Double(value) / 1_000)
+        }
+        return "\(value)"
     }
 
     private var attachmentStrip: some View {
@@ -575,20 +612,32 @@ struct MessageRow: View {
                     .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
                                 in: RoundedRectangle(cornerRadius: 14))
                 }
-                if canRegenerate, let onRegenerate {
-                    Button(action: onRegenerate) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.clockwise")
-                            Text(message.isError ? "重试" : "重新生成")
+                if message.usage != nil || (canRegenerate && onRegenerate != nil) {
+                    HStack(spacing: 8) {
+                        if let usage = message.usage {
+                            Text(usageText(usage))
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.muted)
+                                .help("输入 \(usage.promptTokens) tokens，输出 \(usage.completionTokens) tokens"
+                                      + (usage.estimated ? "（本地估算）" : ""))
                         }
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(message.isError ? Theme.blue : Theme.muted)
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                        if canRegenerate, let onRegenerate {
+                            Button(action: onRegenerate) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "arrow.clockwise")
+                                    Text(message.isError ? "重试" : "重新生成")
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(message.isError ? Theme.blue : Theme.muted)
+                                .padding(.horizontal, 9)
+                                .frame(height: 24)
+                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                            .buttonStyle(.plain)
+                            .help("重新请求上一条问题")
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .help("重新请求上一条问题")
                     .padding(.leading, 2)
                 }
             }
@@ -615,6 +664,10 @@ struct MessageRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func usageText(_ usage: TokenUsage) -> String {
+        "本次 \(usage.totalTokens.formatted()) tokens" + (usage.estimated ? "（估算）" : "")
     }
 }
 

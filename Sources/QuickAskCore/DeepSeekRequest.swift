@@ -50,7 +50,8 @@ enum DeepSeekRequestBuilder {
         var payload: [String: Any] = [
             "model": settings.model,
             "messages": payloadMessages,
-            "stream": true
+            "stream": true,
+            "stream_options": ["include_usage": true]
         ]
         if settings.thinkingEnabled {
             payload["thinking"] = ["type": "enabled"]

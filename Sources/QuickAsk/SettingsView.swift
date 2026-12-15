@@ -95,6 +95,21 @@ struct SettingsView: View {
                 Toggle("深度思考（更准确，但更慢）", isOn: $store.settings.thinkingEnabled)
                 Toggle("显示屏幕悬浮球", isOn: $store.settings.showFloatingBall)
 
+                HStack {
+                    Text("上下文预算")
+                        .frame(width: 76, alignment: .leading)
+                    Stepper(value: $store.settings.contextBudgetTokens,
+                            in: 8_000...256_000,
+                            step: 8_000) {
+                        Text("\(store.settings.contextBudgetTokens.formatted()) tokens")
+                            .frame(width: 110, alignment: .leading)
+                    }
+                }
+                Text("发送前按本地估算保留 system prompt 和最近的对话，超出预算的较早消息不会发送；实际 token 以 API 返回的 usage 为准。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text("截图提问请使用 deepseek-flash；当前 DeepSeek 的图片输入由该模型支持。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)

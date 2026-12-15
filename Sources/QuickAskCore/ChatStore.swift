@@ -12,6 +12,7 @@ public final class ChatStore: ObservableObject {
     @Published public var notice: String?
     @Published public private(set) var hasKey = false
     @Published public var revision = 0
+    @Published public var contextOmittedCount = 0
 
     @Published public var settings: AppSettings {
         didSet { settingsDidChange(from: oldValue) }
@@ -62,6 +63,16 @@ public final class ChatStore: ObservableObject {
             }
             return lhs.updatedAt > rhs.updatedAt
         }
+    }
+
+    /// 当前会话完整历史（含 system prompt）的本地 token 估算。
+    public var contextEstimateTokens: Int {
+        TokenEstimator.estimate(messages: messages, systemPrompt: settings.systemPrompt)
+    }
+
+    /// 当前会话所有已返回 answer 的累计 token。
+    public var conversationTokenUsage: Int {
+        messages.compactMap { $0.usage?.totalTokens }.reduce(0, +)
     }
 
     private static func cleanedConversations(_ input: [Conversation]) -> [Conversation] {
@@ -200,11 +211,15 @@ public final class ChatStore: ObservableObject {
         let currentGeneration = generation
         let settings = self.settings
         let apiKey = self.apiKey()
+        let prepared = ContextBuilder.prepare(messages: history,
+                                              systemPrompt: settings.systemPrompt,
+                                              budgetTokens: settings.contextBudgetTokens)
+        contextOmittedCount = prepared.omittedMessageCount
 
         streamTask = Task { [weak self] in
             guard let self else { return }
             guard let request = DeepSeekRequestBuilder.makeRequest(
-                messages: history,
+                messages: prepared.messages,
                 settings: settings,
                 apiKey: apiKey
             ) else {
@@ -217,6 +232,7 @@ public final class ChatStore: ObservableObject {
             await self.consume(request: request,
                                placeholderID: placeholder.id,
                                conversationID: conversationID,
+                               promptEstimate: prepared.estimatedTokens,
                                generation: currentGeneration)
         }
     }
@@ -253,6 +269,7 @@ public final class ChatStore: ObservableObject {
         input = ""
         attachments.removeAll()
         notice = nil
+        contextOmittedCount = 0
 
         if let current = activeConversation, current.messages.isEmpty {
             // 当前已经是空会话，不重复创建。
@@ -281,6 +298,7 @@ public final class ChatStore: ObservableObject {
         activeConversationID = id
         input = ""
         attachments.removeAll()
+        contextOmittedCount = 0
         notice = wasStreaming ? "已停止上一对话的生成。" : nil
         revision += 1
         persistNow()
@@ -306,6 +324,7 @@ public final class ChatStore: ObservableObject {
             activeConversationID = sortedConversations.first?.id ?? conversations[0].id
             input = ""
             attachments.removeAll()
+            contextOmittedCount = 0
         }
         revision += 1
         persistNow()
@@ -318,6 +337,7 @@ public final class ChatStore: ObservableObject {
         activeConversationID = conversation.id
         input = ""
         attachments.removeAll()
+        contextOmittedCount = 0
         notice = "已清除本地聊天记录。"
         revision += 1
         persistence.deleteAll()
@@ -366,9 +386,11 @@ public final class ChatStore: ObservableObject {
     private func consume(request: URLRequest,
                          placeholderID: UUID,
                          conversationID: UUID,
+                         promptEstimate: Int,
                          generation: Int) async {
         var pendingContent = ""
         var pendingReasoning = ""
+        var serverUsage: TokenUsage?
         var lastFlush = Date()
 
         func flush() {
@@ -397,6 +419,9 @@ public final class ChatStore: ObservableObject {
                     streamTask?.cancel()
                     return
                 }
+                if let usage = event.usage {
+                    serverUsage = usage
+                }
                 if let reasoning = event.reasoning, !reasoning.isEmpty {
                     pendingReasoning += reasoning
                 }
@@ -417,6 +442,10 @@ public final class ChatStore: ObservableObject {
                 }
                 conversations[conversationIndex].messages[messageIndex].isStreaming = false
                 conversations[conversationIndex].updatedAt = Date()
+                recordUsage(conversationID: conversationID,
+                            placeholderID: placeholderID,
+                            promptEstimate: promptEstimate,
+                            serverUsage: serverUsage)
             }
         } catch {
             guard generation == self.generation else { return }
@@ -439,6 +468,10 @@ public final class ChatStore: ObservableObject {
                 }
                 conversations[conversationIndex].messages[messageIndex].isStreaming = false
                 conversations[conversationIndex].updatedAt = Date()
+                recordUsage(conversationID: conversationID,
+                            placeholderID: placeholderID,
+                            promptEstimate: promptEstimate,
+                            serverUsage: serverUsage)
             }
         }
 
@@ -450,6 +483,20 @@ public final class ChatStore: ObservableObject {
             revision += 1
             persistNow()
         }
+    }
+
+    private func recordUsage(conversationID: UUID,
+                             placeholderID: UUID,
+                             promptEstimate: Int,
+                             serverUsage: TokenUsage?) {
+        guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+              let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == placeholderID })
+        else { return }
+        let text = conversations[conversationIndex].messages[messageIndex].text
+        let usage = serverUsage ?? TokenUsage(promptTokens: promptEstimate,
+                                              completionTokens: TokenEstimator.estimate(text: text),
+                                              estimated: true)
+        conversations[conversationIndex].messages[messageIndex].usage = usage
     }
 
     private func fail(placeholderID: UUID,
