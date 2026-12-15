@@ -27,6 +27,13 @@ import Testing
         #expect(event?.reasoning == "想")
     }
 
+    @Test func parseReasoningAliasFromCompatibleProviders() throws {
+        let event = try DeepSeekClient.parsePayload(
+            #"{"choices":[{"delta":{"reasoning":"兼容服务的思考"}}]}"#
+        )
+        #expect(event?.reasoning == "兼容服务的思考")
+    }
+
     @Test func ignoreEmptyChoicesButKeepUsage() throws {
         let empty = try DeepSeekClient.parsePayload(
             #"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#

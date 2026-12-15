@@ -110,7 +110,7 @@ public final class ConversationPersistence {
                             guard saveScreenshots else { return nil }
                             let filename = Self.filename(for: attachment)
                             let url = attachmentsDirectory.appendingPathComponent(filename)
-                            if !fileManager.fileExists(atPath: url.path) || (try? Data(contentsOf: url)) != attachment.data {
+                            if !fileManager.fileExists(atPath: url.path) {
                                 try attachment.data.write(to: url, options: .atomic)
                             }
                             referencedFiles.insert(filename)

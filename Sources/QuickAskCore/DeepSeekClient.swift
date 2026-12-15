@@ -134,7 +134,7 @@ enum DeepSeekClient {
         if let choices = object["choices"] as? [[String: Any]],
            let delta = choices.first?["delta"] as? [String: Any] {
             content = delta["content"] as? String
-            reasoning = delta["reasoning_content"] as? String
+            reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String)
         }
 
         var usage: TokenUsage?
