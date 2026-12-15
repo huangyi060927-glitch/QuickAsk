@@ -612,7 +612,7 @@ struct MessageRow: View {
                     .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
                                 in: RoundedRectangle(cornerRadius: 14))
                 }
-                if message.usage != nil || (canRegenerate && onRegenerate != nil) {
+                if message.usage != nil || canCopy || (canRegenerate && onRegenerate != nil) {
                     HStack(spacing: 8) {
                         if let usage = message.usage {
                             Text(usageText(usage))
@@ -620,6 +620,24 @@ struct MessageRow: View {
                                 .foregroundStyle(Theme.muted)
                                 .help("输入 \(usage.promptTokens) tokens，输出 \(usage.completionTokens) tokens"
                                       + (usage.estimated ? "（本地估算）" : ""))
+                        }
+                        if canCopy {
+                            Button {
+                                copyFullText()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "doc.on.doc")
+                                    Text("复制全文")
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Theme.muted)
+                                .padding(.horizontal, 7)
+                                .frame(height: 24)
+                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                            .buttonStyle(.plain)
+                            .help("复制这条回答")
+                            .accessibilityLabel("复制回答全文")
                         }
                         if canRegenerate, let onRegenerate {
                             Button(action: onRegenerate) {
@@ -669,19 +687,13 @@ struct MessageRow: View {
     private func usageText(_ usage: TokenUsage) -> String {
         "本次 \(usage.totalTokens.formatted()) tokens" + (usage.estimated ? "（估算）" : "")
     }
-}
 
-struct MarkdownText: View {
-    let text: String
+    private var canCopy: Bool {
+        !message.isStreaming && !message.text.isEmpty
+    }
 
-    var body: some View {
-        if let attributed = try? AttributedString(
-            markdown: text,
-            options: .init(interpretedSyntax: .full)
-        ) {
-            Text(attributed).textSelection(.enabled)
-        } else {
-            Text(text).textSelection(.enabled)
-        }
+    private func copyFullText() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(message.text, forType: .string)
     }
 }
