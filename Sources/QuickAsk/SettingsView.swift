@@ -8,6 +8,9 @@ struct SettingsView: View {
     @State private var savedMessage: String?
     @State private var saveFailed = false
     @State private var loaded = false
+    @State private var testing = false
+    @State private var testMessage: String?
+    @State private var testFailed = false
 
     var body: some View {
         ScrollView {
@@ -64,6 +67,24 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                 }
 
+                HStack(spacing: 10) {
+                    Button(testing ? "测试中…" : "测试连接") { testConnection() }
+                        .disabled(testing)
+                    if testing {
+                        ProgressView().controlSize(.small)
+                    }
+                    Spacer()
+                }
+                if let testMessage {
+                    Text(testMessage)
+                        .font(.system(size: 11))
+                        .foregroundStyle(testFailed ? .red : .green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("测试会保存当前 Key，并发送一个约 8 tokens 的极小请求验证 Base URL、Key 和模型。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+
                 Toggle("深度思考（更准确，但更慢）", isOn: $store.settings.thinkingEnabled)
                 Toggle("显示屏幕悬浮球", isOn: $store.settings.showFloatingBall)
 
@@ -112,6 +133,30 @@ struct SettingsView: View {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             savedMessage = nil
+        }
+    }
+
+    private func testConnection() {
+        let ok = store.saveAPIKey(apiKey)
+        guard ok else {
+            testFailed = true
+            testMessage = "Key 保存失败"
+            return
+        }
+        guard store.hasKey else {
+            testFailed = true
+            testMessage = "请先填入 API Key"
+            return
+        }
+
+        testing = true
+        testFailed = false
+        testMessage = nil
+        Task { @MainActor in
+            let result = await store.testConnection()
+            testing = false
+            testFailed = !result.success
+            testMessage = result.message
         }
     }
 }

@@ -96,10 +96,27 @@ public final class ChatStore: ObservableObject {
         notice = nil
         let userMessage = ChatMessage(role: .user, text: text, images: attachments)
         messages.append(userMessage)
-        let history = messages
         input = ""
         attachments.removeAll()
+        startCompletion(history: messages)
+    }
 
+    /// 重新请求最后一个用户问题的回答；用于失败后的“重试”和“重新生成”。
+    public func regenerateLast() {
+        guard !isStreaming else { return }
+        guard hasKey else {
+            notice = "请先在设置中填入 DeepSeek API Key。"
+            return
+        }
+        guard let userIndex = messages.lastIndex(where: { $0.role == .user }) else { return }
+        if userIndex + 1 < messages.count {
+            messages.removeSubrange((userIndex + 1)..<messages.count)
+        }
+        notice = nil
+        startCompletion(history: messages)
+    }
+
+    private func startCompletion(history: [ChatMessage]) {
         let placeholder = ChatMessage(role: .assistant, text: "", isStreaming: true)
         messages.append(placeholder)
         isStreaming = true
@@ -139,6 +156,12 @@ public final class ChatStore: ObservableObject {
         notice = nil
         isStreaming = false
         revision += 1
+    }
+
+    // MARK: - Connection test
+
+    public func testConnection() async -> DeepSeekTestResult {
+        await DeepSeekClient.testConnection(settings: settings, apiKey: apiKey())
     }
 
     // MARK: - DeepSeek request

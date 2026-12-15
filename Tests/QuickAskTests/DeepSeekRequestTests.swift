@@ -165,4 +165,29 @@ import Testing
         #expect(userAndAssistant.map { $0["role"] as? String } == ["user", "assistant", "user"])
         #expect(userAndAssistant[1]["content"] as? String == "第一答")
     }
+
+    @Test func testConnectionRequest() throws {
+        let request = try #require(
+            DeepSeekRequestBuilder.makeTestRequest(settings: settings(), apiKey: "k")
+        )
+        #expect(request.url?.absoluteString == "https://api.deepseek.com/chat/completions")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        let json = try body(of: request)
+        #expect(json["stream"] as? Bool == false)
+        #expect(json["max_tokens"] as? Int == 8)
+        #expect((json["thinking"] as? [String: Any])?["type"] as? String == "disabled")
+        let messages = try #require(json["messages"] as? [[String: Any]])
+        #expect(messages.count == 1)
+        #expect(messages[0]["role"] as? String == "user")
+    }
+
+    @Test func testConnectionRequestRejectsEmptyBaseURL() {
+        #expect(
+            DeepSeekRequestBuilder.makeTestRequest(
+                settings: settings(baseURL: ""),
+                apiKey: "k"
+            ) == nil
+        )
+    }
 }

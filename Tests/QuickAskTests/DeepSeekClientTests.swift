@@ -60,4 +60,38 @@ import Testing
     @Test func extractHTTPErrorMessageReturnsNilForUnknownBody() {
         #expect(DeepSeekClient.extractErrorMessage(from: Data("not json".utf8)) == nil)
     }
+
+    @Test func streamOverloadErrorCarriesRetryMetadata() {
+        let payload = #"{"type":"error","error":{"message":"Our servers are currently overloaded. Please try again later.","type":"service_unavailable_error","code":"server_is_overloaded","headers":{"retry-after":"335","retry-after-ms":"335000"}}}"#
+        do {
+            _ = try DeepSeekClient.parsePayload(payload)
+            Issue.record("expected parsePayload to throw")
+        } catch let error as DeepSeekError {
+            guard case .stream(let message, let retryable, let retryAfter) = error else {
+                Issue.record("expected a stream error, got \(error)")
+                return
+            }
+            #expect(message == "Our servers are currently overloaded. Please try again later.")
+            #expect(retryable)
+            #expect(retryAfter == 335)
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+    }
+
+    @Test func contentRefusalStreamErrorIsNotRetryable() {
+        let payload = #"{"error":{"message":"content safety refused","code":"content_filter"}}"#
+        do {
+            _ = try DeepSeekClient.parsePayload(payload)
+            Issue.record("expected parsePayload to throw")
+        } catch let error as DeepSeekError {
+            guard case .stream(_, let retryable, _) = error else {
+                Issue.record("expected a stream error, got \(error)")
+                return
+            }
+            #expect(!retryable)
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+    }
 }

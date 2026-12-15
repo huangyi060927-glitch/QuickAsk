@@ -110,7 +110,13 @@ struct ChatView: View {
                             .padding(.top, 70)
                     } else {
                         ForEach(store.messages) { message in
-                            MessageRow(message: message)
+                            MessageRow(
+                                message: message,
+                                canRegenerate: message.role == .assistant
+                                    && message.id == store.messages.last?.id
+                                    && !store.isStreaming,
+                                onRegenerate: { store.regenerateLast() }
+                            )
                                 .id(message.id)
                         }
                     }
@@ -294,6 +300,8 @@ struct IconButton: View {
 
 struct MessageRow: View {
     let message: ChatMessage
+    var canRegenerate: Bool = false
+    var onRegenerate: (() -> Void)?
 
     var body: some View {
         if message.role == .user {
@@ -361,6 +369,22 @@ struct MessageRow: View {
                         .padding(.vertical, 10)
                         .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
                                     in: RoundedRectangle(cornerRadius: 14))
+                }
+                if canRegenerate, let onRegenerate {
+                    Button(action: onRegenerate) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.clockwise")
+                            Text(message.isError ? "重试" : "重新生成")
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(message.isError ? Theme.blue : Theme.muted)
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新请求上一条问题")
+                    .padding(.leading, 2)
                 }
             }
             Spacer(minLength: 0)

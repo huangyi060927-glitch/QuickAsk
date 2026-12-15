@@ -3,14 +3,18 @@ import Foundation
 /// 把会话消息转换成 DeepSeek 的 OpenAI 兼容请求。
 /// 独立出来方便单元测试，不依赖 UI 或网络。
 enum DeepSeekRequestBuilder {
-    static func makeRequest(messages: [ChatMessage],
-                            settings: AppSettings,
-                            apiKey: String) -> URLRequest? {
+    private static func endpointURL(settings: AppSettings) -> URL? {
         var base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
         guard !base.isEmpty else { return nil }
         let endpoint = base.hasSuffix("/chat/completions") ? base : base + "/chat/completions"
-        guard let url = URL(string: endpoint) else { return nil }
+        return URL(string: endpoint)
+    }
+
+    static func makeRequest(messages: [ChatMessage],
+                            settings: AppSettings,
+                            apiKey: String) -> URLRequest? {
+        guard let url = endpointURL(settings: settings) else { return nil }
 
         var payloadMessages: [[String: Any]] = []
         let systemPrompt = settings.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -62,6 +66,27 @@ enum DeepSeekRequestBuilder {
         request.timeoutInterval = 300
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        return request
+    }
+
+    /// 设置页“测试连接”用的极小请求：不流式、关闭思考、最多 8 个 token。
+    static func makeTestRequest(settings: AppSettings, apiKey: String) -> URLRequest? {
+        guard let url = endpointURL(settings: settings) else { return nil }
+        let payload: [String: Any] = [
+            "model": settings.model,
+            "messages": [["role": "user", "content": "ping"]],
+            "stream": false,
+            "max_tokens": 8,
+            "thinking": ["type": "disabled"]
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
         return request
