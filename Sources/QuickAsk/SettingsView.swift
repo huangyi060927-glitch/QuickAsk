@@ -26,22 +26,28 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                     HStack(spacing: 12) {
                         Button("保存 Key") { saveKey() }
-                        Button("到 DeepSeek 控制台获取") {
-                            if let url = URL(string: "https://platform.deepseek.com/api_keys") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.blue)
+                        Button("清除 Key") { clearKey() }
+                        Spacer()
                         if let savedMessage {
                             Text(savedMessage)
                                 .font(.system(size: 11))
                                 .foregroundStyle(saveFailed ? .red : .green)
                         }
                     }
+                    Button("到 DeepSeek 控制台获取 Key") {
+                        if let url = URL(string: "https://platform.deepseek.com/api_keys") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.blue)
                     Text("Key 保存在 macOS 登录钥匙串中，仅用于直连 DeepSeek API。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                    Text("聊天记录目前只保存在本次运行的内存中，退出 App 后会清空；发送的提问和截图会交给 DeepSeek 处理。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Divider()
@@ -131,6 +137,17 @@ struct SettingsView: View {
         } else {
             savedMessage = store.hasKey ? "已保存" : "已清空"
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            savedMessage = nil
+        }
+    }
+
+    private func clearKey() {
+        apiKey = ""
+        store.saveAPIKey("")
+        savedMessage = "已清除"
+        saveFailed = false
+        testMessage = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             savedMessage = nil
         }

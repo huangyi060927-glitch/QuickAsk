@@ -24,7 +24,7 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if !store.hasKey { keyBanner }
+            if !store.hasKey && !store.messages.isEmpty { keyBanner }
             Divider().overlay(Theme.line)
             messages
             Divider().overlay(Theme.line)
@@ -116,9 +116,14 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if store.messages.isEmpty {
-                            emptyState
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 70)
+                            if store.hasKey {
+                                emptyState
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, 70)
+                            } else {
+                                onboardingState
+                                    .frame(maxWidth: .infinity)
+                            }
                         } else {
                             ForEach(store.messages) { message in
                                 MessageRow(
@@ -231,6 +236,60 @@ struct ChatView: View {
         }
     }
 
+    private var onboardingState: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle().fill(Theme.blue.opacity(0.08)).frame(width: 64, height: 64)
+                Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Theme.blue)
+            }
+            Text("欢迎使用随手问").font(.system(size: 17, weight: .semibold))
+            Text("按 ⌥Space 随时唤起；截图和文字可以一起提问。")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+
+            VStack(alignment: .leading, spacing: 14) {
+                OnboardingStepRow(
+                    number: 1,
+                    title: "填入 DeepSeek API Key",
+                    detail: "Key 存在 macOS 钥匙串里，只在发请求时使用。",
+                    buttonTitle: "去设置",
+                    buttonAction: { controller.openSettings() }
+                )
+                OnboardingStepRow(
+                    number: 2,
+                    title: "允许屏幕录制",
+                    detail: "只在点“截图”时需要；首次会弹出系统授权。",
+                    buttonTitle: "打开系统设置",
+                    buttonAction: { openScreenRecordingSettings() }
+                )
+                OnboardingStepRow(
+                    number: 3,
+                    title: "开始提问",
+                    detail: "按 ⌥Space 唤起浮窗，⌘↩ 发送；生成中可以停止。",
+                    buttonTitle: nil,
+                    buttonAction: nil
+                )
+            }
+            .padding(14)
+            .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 12))
+
+            Text("发送的提问和截图会交给 DeepSeek 处理，请避免上传敏感信息。")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 18)
+    }
+
+    private func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     // MARK: - Composer
 
     private var composer: some View {
@@ -315,6 +374,13 @@ struct ChatView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                 }
             }
+
+            HStack(spacing: 5) {
+                Image(systemName: "lock").font(.system(size: 9))
+                Text("草稿仅保存在本机；发送后提问和截图会交给 DeepSeek 处理")
+                    .font(.system(size: 10))
+            }
+            .foregroundStyle(Theme.muted)
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -346,6 +412,38 @@ struct ChatView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct OnboardingStepRow: View {
+    let number: Int
+    let title: String
+    let detail: String
+    let buttonTitle: String?
+    let buttonAction: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(number)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(Theme.blue, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                if let buttonTitle, let buttonAction {
+                    Button(buttonTitle, action: buttonAction)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.blue)
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 }

@@ -56,6 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showSettings()
         } else if arguments.contains("--open") {
             controller.show()
+        } else if !store.hasKey,
+                  !UserDefaults.standard.bool(forKey: "QuickAsk.onboardingAutoShown") {
+            // 第一次启动且还没有 Key 时，直接把引导浮窗打开。
+            UserDefaults.standard.set(true, forKey: "QuickAsk.onboardingAutoShown")
+            controller.show()
         }
     }
 
