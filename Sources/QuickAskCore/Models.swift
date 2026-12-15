@@ -55,7 +55,7 @@ public struct Attachment: Identifiable, Equatable {
     }
 }
 
-public struct ChatMessage: Identifiable {
+public struct ChatMessage: Identifiable, Equatable {
     public let id: UUID
     public let role: Role
     public var text: String
@@ -63,14 +63,18 @@ public struct ChatMessage: Identifiable {
     public var images: [Attachment]
     public var isStreaming: Bool
     public var isError: Bool
+    public var createdAt: Date
+    public var usage: TokenUsage?
 
     public init(id: UUID = UUID(),
-         role: Role,
-         text: String,
-         reasoning: String = "",
-         images: [Attachment] = [],
-         isStreaming: Bool = false,
-         isError: Bool = false) {
+                role: Role,
+                text: String,
+                reasoning: String = "",
+                images: [Attachment] = [],
+                isStreaming: Bool = false,
+                isError: Bool = false,
+                createdAt: Date = Date(),
+                usage: TokenUsage? = nil) {
         self.id = id
         self.role = role
         self.text = text
@@ -78,6 +82,59 @@ public struct ChatMessage: Identifiable {
         self.images = images
         self.isStreaming = isStreaming
         self.isError = isError
+        self.createdAt = createdAt
+        self.usage = usage
+    }
+}
+
+/// 一次请求的 token 用量；接口没有返回 usage 时使用本地估算并标记 `estimated`。
+public struct TokenUsage: Codable, Equatable, Sendable {
+    public var promptTokens: Int
+    public var completionTokens: Int
+    public var totalTokens: Int
+    public var estimated: Bool
+
+    public init(promptTokens: Int,
+                completionTokens: Int,
+                totalTokens: Int? = nil,
+                estimated: Bool = false) {
+        self.promptTokens = promptTokens
+        self.completionTokens = completionTokens
+        self.totalTokens = totalTokens ?? promptTokens + completionTokens
+        self.estimated = estimated
+    }
+}
+
+public struct Conversation: Identifiable, Equatable {
+    public static let defaultTitle = "新对话"
+
+    public let id: UUID
+    public var title: String
+    public let createdAt: Date
+    public var updatedAt: Date
+    public var messages: [ChatMessage]
+
+    public init(id: UUID = UUID(),
+                title: String = Conversation.defaultTitle,
+                createdAt: Date = Date(),
+                updatedAt: Date = Date(),
+                messages: [ChatMessage] = []) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.messages = messages
+    }
+
+    /// 用第一条用户消息生成会话标题：压缩空白并截断到 24 个字符。
+    public static func makeTitle(from text: String) -> String {
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        guard !normalized.isEmpty else { return "图片提问" }
+        if normalized.count > 24 {
+            return String(normalized.prefix(24)) + "…"
+        }
+        return normalized
     }
 }
 
@@ -89,17 +146,23 @@ public struct AppSettings: Codable, Equatable {
     public var systemPrompt: String
     public var thinkingEnabled: Bool
     public var showFloatingBall: Bool
+    public var saveHistory: Bool
+    public var saveScreenshots: Bool
 
     public init(baseURL: String = "https://api.deepseek.com",
-         model: String = "deepseek-flash",
-         systemPrompt: String = AppSettings.defaultSystemPrompt,
-         thinkingEnabled: Bool = false,
-         showFloatingBall: Bool = true) {
+                model: String = "deepseek-flash",
+                systemPrompt: String = AppSettings.defaultSystemPrompt,
+                thinkingEnabled: Bool = false,
+                showFloatingBall: Bool = true,
+                saveHistory: Bool = true,
+                saveScreenshots: Bool = true) {
         self.baseURL = baseURL
         self.model = model
         self.systemPrompt = systemPrompt
         self.thinkingEnabled = thinkingEnabled
         self.showFloatingBall = showFloatingBall
+        self.saveHistory = saveHistory
+        self.saveScreenshots = saveScreenshots
     }
 
     public init(from decoder: Decoder) throws {
@@ -109,5 +172,7 @@ public struct AppSettings: Codable, Equatable {
         systemPrompt = try container.decodeIfPresent(String.self, forKey: .systemPrompt) ?? AppSettings.defaultSystemPrompt
         thinkingEnabled = try container.decodeIfPresent(Bool.self, forKey: .thinkingEnabled) ?? false
         showFloatingBall = try container.decodeIfPresent(Bool.self, forKey: .showFloatingBall) ?? true
+        saveHistory = try container.decodeIfPresent(Bool.self, forKey: .saveHistory) ?? true
+        saveScreenshots = try container.decodeIfPresent(Bool.self, forKey: .saveScreenshots) ?? true
     }
 }

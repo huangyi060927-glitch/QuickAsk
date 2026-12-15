@@ -15,6 +15,7 @@ struct ChatView: View {
     @ObservedObject var store: ChatStore
     @FocusState private var inputFocused: Bool
     @State private var isNearBottom = true
+    @State private var showConversationList = false
 
     init(controller: PanelController) {
         self.controller = controller
@@ -52,11 +53,36 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 9) {
-            Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                .foregroundStyle(Theme.blue)
-                .font(.system(size: 18))
-            Text("随手问").font(.system(size: 16, weight: .semibold))
-            Text("QuickAsk").foregroundStyle(Theme.muted).font(.system(size: 12))
+            Button {
+                showConversationList.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                        .foregroundStyle(Theme.blue)
+                        .font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("随手问")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                        Text(store.activeConversation?.title ?? Conversation.defaultTitle)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(1)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("会话列表")
+            .accessibilityLabel("会话列表，当前会话：\(store.activeConversation?.title ?? Conversation.defaultTitle)")
+            .popover(isPresented: $showConversationList, arrowEdge: .bottom) {
+                ConversationListView(store: store) {
+                    showConversationList = false
+                }
+            }
             Spacer()
             IconButton(systemName: "square.and.pencil", help: "新对话") {
                 store.newChat()

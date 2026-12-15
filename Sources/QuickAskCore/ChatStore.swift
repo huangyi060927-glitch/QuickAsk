@@ -4,7 +4,8 @@ import Foundation
 
 @MainActor
 public final class ChatStore: ObservableObject {
-    @Published public var messages: [ChatMessage] = []
+    @Published public private(set) var conversations: [Conversation]
+    @Published public private(set) var activeConversationID: UUID
     @Published public var input: String = ""
     @Published public var attachments: [Attachment] = []
     @Published public var isStreaming = false
@@ -13,23 +14,77 @@ public final class ChatStore: ObservableObject {
     @Published public var revision = 0
 
     @Published public var settings: AppSettings {
-        didSet { persistSettings() }
+        didSet { settingsDidChange(from: oldValue) }
     }
 
     private let defaults = UserDefaults.standard
+    private let persistence: ConversationPersistence
     private var streamTask: Task<Void, Never>?
     private var generation = 0
+    private var streamingConversationID: UUID?
+    private var streamingMessageID: UUID?
 
     private static let settingsKey = "QuickAsk.settings.v1"
 
-    public init() {
+    public init(persistence: ConversationPersistence = .shared) {
+        self.persistence = persistence
+
+        let loadedSettings: AppSettings
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            settings = decoded
+            loadedSettings = decoded
         } else {
-            settings = AppSettings()
+            loadedSettings = AppSettings()
         }
-        hasKey = !apiKey().isEmpty
+        self.settings = loadedSettings
+
+        let loaded = loadedSettings.saveHistory ? persistence.load() : []
+        let cleaned = Self.cleanedConversations(loaded)
+        self.conversations = cleaned
+        self.activeConversationID = cleaned[0].id
+        self.hasKey = !self.apiKey().isEmpty
+    }
+
+    // MARK: - Active conversation
+
+    public var activeConversation: Conversation? {
+        conversations.first { $0.id == activeConversationID }
+    }
+
+    public var messages: [ChatMessage] {
+        activeConversation?.messages ?? []
+    }
+
+    public var sortedConversations: [Conversation] {
+        conversations.sorted { lhs, rhs in
+            if lhs.updatedAt == rhs.updatedAt {
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    private static func cleanedConversations(_ input: [Conversation]) -> [Conversation] {
+        let sorted = input.sorted { $0.updatedAt > $1.updatedAt }
+        var result: [Conversation] = []
+        var keptEmpty = false
+        for conversation in sorted {
+            if conversation.messages.isEmpty {
+                guard !keptEmpty else { continue }
+                keptEmpty = true
+            }
+            result.append(conversation)
+        }
+        if result.isEmpty {
+            result = [Conversation()]
+        }
+        return result
+    }
+
+    private func updateConversation(id: UUID, _ body: (inout Conversation) -> Void) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        body(&conversations[index])
+        revision += 1
     }
 
     // MARK: - Key
@@ -77,12 +132,12 @@ public final class ChatStore: ObservableObject {
         revision += 1
     }
 
-    // MARK: - Conversations
+    // MARK: - Sending
 
     public func send() {
         guard !isStreaming else { return }
         guard hasKey else {
-            notice = "请先在设置中填入 DeepSeek API Key。"
+            notice = "请先在设置中填入 API Key。"
             return
         }
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,52 +147,76 @@ public final class ChatStore: ObservableObject {
             notice = "图片总量超过 6 MB，请删除一张或缩小截图范围。"
             return
         }
+        guard let index = conversations.firstIndex(where: { $0.id == activeConversationID }) else { return }
 
         notice = nil
         let userMessage = ChatMessage(role: .user, text: text, images: attachments)
-        messages.append(userMessage)
+        conversations[index].messages.append(userMessage)
+        conversations[index].updatedAt = Date()
+        if conversations[index].title == Conversation.defaultTitle || conversations[index].title.isEmpty {
+            conversations[index].title = Conversation.makeTitle(from: text)
+        }
+        let history = conversations[index].messages
+        let conversationID = conversations[index].id
         input = ""
         attachments.removeAll()
-        startCompletion(history: messages)
+        revision += 1
+        persistNow()
+        startCompletion(conversationID: conversationID, history: history)
     }
 
     /// 重新请求最后一个用户问题的回答；用于失败后的“重试”和“重新生成”。
     public func regenerateLast() {
         guard !isStreaming else { return }
         guard hasKey else {
-            notice = "请先在设置中填入 DeepSeek API Key。"
+            notice = "请先在设置中填入 API Key。"
             return
         }
-        guard let userIndex = messages.lastIndex(where: { $0.role == .user }) else { return }
-        if userIndex + 1 < messages.count {
-            messages.removeSubrange((userIndex + 1)..<messages.count)
+        guard let index = conversations.firstIndex(where: { $0.id == activeConversationID }) else { return }
+        guard let userIndex = conversations[index].messages.lastIndex(where: { $0.role == .user }) else { return }
+        if userIndex + 1 < conversations[index].messages.count {
+            conversations[index].messages.removeSubrange((userIndex + 1)..<conversations[index].messages.count)
         }
+        conversations[index].updatedAt = Date()
+        let history = conversations[index].messages
+        let conversationID = conversations[index].id
         notice = nil
-        startCompletion(history: messages)
+        revision += 1
+        persistNow()
+        startCompletion(conversationID: conversationID, history: history)
     }
 
-    private func startCompletion(history: [ChatMessage]) {
+    private func startCompletion(conversationID: UUID, history: [ChatMessage]) {
+        guard let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
         let placeholder = ChatMessage(role: .assistant, text: "", isStreaming: true)
-        messages.append(placeholder)
+        conversations[index].messages.append(placeholder)
+        conversations[index].updatedAt = Date()
+        streamingConversationID = conversationID
+        streamingMessageID = placeholder.id
         isStreaming = true
         revision += 1
 
         generation += 1
         let currentGeneration = generation
+        let settings = self.settings
+        let apiKey = self.apiKey()
+
         streamTask = Task { [weak self] in
             guard let self else { return }
             guard let request = DeepSeekRequestBuilder.makeRequest(
                 messages: history,
-                settings: self.settings,
-                apiKey: self.apiKey()
+                settings: settings,
+                apiKey: apiKey
             ) else {
-                self.fail(placeholderID: placeholder.id,
-                          message: "API 地址无效，请检查设置中的 Base URL。",
-                          generation: currentGeneration)
+                await self.fail(placeholderID: placeholder.id,
+                                conversationID: conversationID,
+                                message: "API 地址无效，请检查设置中的 Base URL。",
+                                generation: currentGeneration)
                 return
             }
             await self.consume(request: request,
                                placeholderID: placeholder.id,
+                               conversationID: conversationID,
                                generation: currentGeneration)
         }
     }
@@ -146,16 +225,134 @@ public final class ChatStore: ObservableObject {
         streamTask?.cancel()
     }
 
-    public func newChat() {
+    /// 立即中断当前生成并收尾，用于切换/新建/删除对话和清空历史。
+    private func abortStreaming() {
+        guard isStreaming || streamTask != nil else { return }
         generation += 1
         streamTask?.cancel()
         streamTask = nil
-        messages.removeAll()
+        if let conversationID = streamingConversationID,
+           let messageID = streamingMessageID,
+           let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+           let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == messageID }) {
+            conversations[conversationIndex].messages[messageIndex].isStreaming = false
+            if conversations[conversationIndex].messages[messageIndex].text.isEmpty {
+                conversations[conversationIndex].messages[messageIndex].text = "（已停止）"
+            }
+        }
+        isStreaming = false
+        streamingConversationID = nil
+        streamingMessageID = nil
+        revision += 1
+    }
+
+    // MARK: - Conversations
+
+    public func newChat() {
+        abortStreaming()
         input = ""
         attachments.removeAll()
         notice = nil
-        isStreaming = false
+
+        if let current = activeConversation, current.messages.isEmpty {
+            // 当前已经是空会话，不重复创建。
+        } else if let empty = conversations.first(where: { $0.messages.isEmpty }) {
+            activeConversationID = empty.id
+        } else {
+            let conversation = Conversation()
+            conversations.insert(conversation, at: 0)
+            activeConversationID = conversation.id
+        }
         revision += 1
+        persistNow()
+    }
+
+    public func selectConversation(_ id: UUID) {
+        guard id != activeConversationID,
+              conversations.contains(where: { $0.id == id }) else { return }
+        let oldID = activeConversationID
+        let wasStreaming = isStreaming
+        abortStreaming()
+        if oldID != id,
+           let old = conversations.first(where: { $0.id == oldID }),
+           old.messages.isEmpty {
+            conversations.removeAll { $0.id == oldID }
+        }
+        activeConversationID = id
+        input = ""
+        attachments.removeAll()
+        notice = wasStreaming ? "已停止上一对话的生成。" : nil
+        revision += 1
+        persistNow()
+    }
+
+    public func renameConversation(_ id: UUID, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].title = trimmed.isEmpty ? Conversation.defaultTitle : trimmed
+        revision += 1
+        persistNow()
+    }
+
+    public func deleteConversation(_ id: UUID) {
+        guard conversations.contains(where: { $0.id == id }) else { return }
+        if id == activeConversationID { abortStreaming() }
+        conversations.removeAll { $0.id == id }
+        if conversations.isEmpty {
+            let conversation = Conversation()
+            conversations = [conversation]
+            activeConversationID = conversation.id
+        } else if activeConversationID == id {
+            activeConversationID = sortedConversations.first?.id ?? conversations[0].id
+            input = ""
+            attachments.removeAll()
+        }
+        revision += 1
+        persistNow()
+    }
+
+    public func clearAllHistory() {
+        abortStreaming()
+        let conversation = Conversation()
+        conversations = [conversation]
+        activeConversationID = conversation.id
+        input = ""
+        attachments.removeAll()
+        notice = "已清除本地聊天记录。"
+        revision += 1
+        persistence.deleteAll()
+        persistNow()
+    }
+
+    // MARK: - Persistence
+
+    /// 立即把当前会话写入磁盘；生成过程中不会自动调用。
+    public func persistNow() {
+        guard settings.saveHistory else { return }
+        let saved = persistence.save(conversations, saveScreenshots: settings.saveScreenshots)
+        if !saved {
+            notice = "聊天记录保存失败，请检查磁盘空间或权限。"
+        }
+    }
+
+    private func settingsDidChange(from old: AppSettings) {
+        persistSettings()
+        if old.saveHistory != settings.saveHistory, settings.saveHistory {
+            persistNow()
+        }
+        if old.saveScreenshots != settings.saveScreenshots, settings.saveHistory {
+            persistNow()
+        }
+        let keyAvailable = !apiKey().isEmpty
+        if hasKey != keyAvailable {
+            hasKey = keyAvailable
+        }
+    }
+
+    private func persistSettings() {
+        if let data = try? JSONEncoder().encode(settings) {
+            defaults.set(data, forKey: Self.settingsKey)
+        }
     }
 
     // MARK: - Connection test
@@ -166,7 +363,10 @@ public final class ChatStore: ObservableObject {
 
     // MARK: - DeepSeek request
 
-    private func consume(request: URLRequest, placeholderID: UUID, generation: Int) async {
+    private func consume(request: URLRequest,
+                         placeholderID: UUID,
+                         conversationID: UUID,
+                         generation: Int) async {
         var pendingContent = ""
         var pendingReasoning = ""
         var lastFlush = Date()
@@ -178,14 +378,25 @@ public final class ChatStore: ObservableObject {
             pendingContent = ""
             pendingReasoning = ""
             lastFlush = Date()
-            guard let index = messages.firstIndex(where: { $0.id == placeholderID }) else { return }
-            if !reasoning.isEmpty { messages[index].reasoning += reasoning }
-            if !content.isEmpty { messages[index].text += content }
+            guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+                  let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == placeholderID }) else {
+                return
+            }
+            if !reasoning.isEmpty {
+                conversations[conversationIndex].messages[messageIndex].reasoning += reasoning
+            }
+            if !content.isEmpty {
+                conversations[conversationIndex].messages[messageIndex].text += content
+            }
             revision += 1
         }
 
         do {
             for try await event in DeepSeekClient.stream(request: request) {
+                guard generation == self.generation else {
+                    streamTask?.cancel()
+                    return
+                }
                 if let reasoning = event.reasoning, !reasoning.isEmpty {
                     pendingReasoning += reasoning
                 }
@@ -196,55 +407,69 @@ public final class ChatStore: ObservableObject {
                     flush()
                 }
             }
+            guard generation == self.generation else { return }
             flush()
-            if let index = messages.firstIndex(where: { $0.id == placeholderID }) {
-                if messages[index].text.isEmpty {
-                    messages[index].text = Task.isCancelled ? "（已停止）" : "（模型没有返回内容）"
+            if let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+               let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == placeholderID }) {
+                if conversations[conversationIndex].messages[messageIndex].text.isEmpty {
+                    conversations[conversationIndex].messages[messageIndex].text =
+                        Task.isCancelled ? "（已停止）" : "（模型没有返回内容）"
                 }
-                messages[index].isStreaming = false
+                conversations[conversationIndex].messages[messageIndex].isStreaming = false
+                conversations[conversationIndex].updatedAt = Date()
             }
         } catch {
+            guard generation == self.generation else { return }
             flush()
-            if let index = messages.firstIndex(where: { $0.id == placeholderID }) {
+            if let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+               let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == placeholderID }) {
                 if Task.isCancelled {
-                    if messages[index].text.isEmpty { messages[index].text = "（已停止）" }
-                } else {
-                    if messages[index].text.isEmpty {
-                        messages[index].text = "请求失败：\(error.localizedDescription)"
-                    } else {
-                        messages[index].text += "\n\n请求失败：\(error.localizedDescription)"
+                    if conversations[conversationIndex].messages[messageIndex].text.isEmpty {
+                        conversations[conversationIndex].messages[messageIndex].text = "（已停止）"
                     }
-                    messages[index].isError = true
+                } else {
+                    if conversations[conversationIndex].messages[messageIndex].text.isEmpty {
+                        conversations[conversationIndex].messages[messageIndex].text =
+                            "请求失败：\(error.localizedDescription)"
+                    } else {
+                        conversations[conversationIndex].messages[messageIndex].text +=
+                            "\n\n请求失败：\(error.localizedDescription)"
+                    }
+                    conversations[conversationIndex].messages[messageIndex].isError = true
                 }
-                messages[index].isStreaming = false
+                conversations[conversationIndex].messages[messageIndex].isStreaming = false
+                conversations[conversationIndex].updatedAt = Date()
             }
         }
 
         if generation == self.generation {
             isStreaming = false
             streamTask = nil
+            streamingConversationID = nil
+            streamingMessageID = nil
             revision += 1
+            persistNow()
         }
     }
 
-    private func fail(placeholderID: UUID, message: String, generation: Int) {
-        if let index = messages.firstIndex(where: { $0.id == placeholderID }) {
-            messages[index].text = "请求失败：\(message)"
-            messages[index].isError = true
-            messages[index].isStreaming = false
+    private func fail(placeholderID: UUID,
+                      conversationID: UUID,
+                      message: String,
+                      generation: Int) async {
+        if let conversationIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+           let messageIndex = conversations[conversationIndex].messages.firstIndex(where: { $0.id == placeholderID }) {
+            conversations[conversationIndex].messages[messageIndex].text = "请求失败：\(message)"
+            conversations[conversationIndex].messages[messageIndex].isError = true
+            conversations[conversationIndex].messages[messageIndex].isStreaming = false
+            conversations[conversationIndex].updatedAt = Date()
         }
         if generation == self.generation {
             isStreaming = false
             streamTask = nil
+            streamingConversationID = nil
+            streamingMessageID = nil
             revision += 1
-        }
-    }
-
-    // MARK: - Settings persistence
-
-    private func persistSettings() {
-        if let data = try? JSONEncoder().encode(settings) {
-            defaults.set(data, forKey: Self.settingsKey)
+            persistNow()
         }
     }
 }

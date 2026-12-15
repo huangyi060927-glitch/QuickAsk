@@ -11,6 +11,8 @@ import Testing
         #expect(settings.systemPrompt == AppSettings.defaultSystemPrompt)
         #expect(settings.thinkingEnabled == false)
         #expect(settings.showFloatingBall == true)
+        #expect(settings.saveHistory == true)
+        #expect(settings.saveScreenshots == true)
     }
 
     @Test func roundTrip() throws {
@@ -22,5 +24,16 @@ import Testing
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
         #expect(decoded == original)
+    }
+
+    @Test func historyFlagsRoundTrip() throws {
+        var settings = AppSettings()
+        settings.saveHistory = false
+        settings.saveScreenshots = false
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded == settings)
+        #expect(decoded.saveHistory == false)
+        #expect(decoded.saveScreenshots == false)
     }
 }

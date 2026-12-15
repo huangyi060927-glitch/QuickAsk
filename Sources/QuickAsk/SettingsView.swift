@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var testMessage: String?
     @State private var testFailed = false
+    @State private var showClearHistoryConfirm = false
 
     var body: some View {
         ScrollView {
@@ -44,7 +45,7 @@ struct SettingsView: View {
                     Text("Key 保存在 macOS 登录钥匙串中，仅用于直连 DeepSeek API。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Text("聊天记录目前只保存在本次运行的内存中，退出 App 后会清空；发送的提问和截图会交给 DeepSeek 处理。")
+                    Text("聊天记录和截图保存在本机；发送的提问和截图会交给当前配置的 API 服务处理。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -108,6 +109,29 @@ struct SettingsView: View {
                     .frame(height: 110)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.black.opacity(0.12)))
 
+                Divider()
+
+                Text("会话与隐私")
+                    .font(.system(size: 15, weight: .semibold))
+
+                Toggle("保存聊天记录到本机", isOn: $store.settings.saveHistory)
+                Toggle("保存截图原图", isOn: $store.settings.saveScreenshots)
+                    .disabled(!store.settings.saveHistory)
+                Text("聊天记录以 JSON 保存在本机 Application Support/QuickAsk；截图单独存放。关闭“保存截图原图”后，本机已保存的截图会在下次写入时删除。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    Button("清除全部聊天记录") {
+                        showClearHistoryConfirm = true
+                    }
+                    Text("当前有 \(store.conversations.count) 个会话")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+
                 HStack {
                     Text("全局快捷键：⌥Space（暂不支持修改）")
                         .font(.system(size: 11))
@@ -120,7 +144,15 @@ struct SettingsView: View {
             }
             .padding(20)
         }
-        .frame(width: 480, height: 540)
+        .frame(width: 500, height: 620)
+        .confirmationDialog("清除全部聊天记录？", isPresented: $showClearHistoryConfirm) {
+            Button("清除", role: .destructive) {
+                store.clearAllHistory()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("当前所有会话、消息和本机截图都会被删除，且无法恢复。")
+        }
         .onAppear {
             if !loaded {
                 apiKey = store.apiKey()

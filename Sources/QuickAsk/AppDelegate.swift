@@ -68,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        store?.persistNow()
+    }
+
     // MARK: - Menu bar
 
     private func setupMainMenu() {
@@ -160,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showSettings() {
         if settingsWindow == nil {
             let hosting = NSHostingView(rootView: SettingsView(store: store))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 540),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 620),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered,
                                   defer: false)
