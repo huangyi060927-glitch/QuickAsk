@@ -1,10 +1,20 @@
+import AppKit
 import SwiftUI
 import QuickAskCore
+
+private struct BottomYPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
 
 struct ChatView: View {
     @ObservedObject var controller: PanelController
     @ObservedObject var store: ChatStore
     @FocusState private var inputFocused: Bool
+    @State private var isNearBottom = true
 
     init(controller: PanelController) {
         self.controller = controller
@@ -101,42 +111,105 @@ struct ChatView: View {
     // MARK: - Messages
 
     private var messages: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if store.messages.isEmpty {
-                        emptyState
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 70)
-                    } else {
-                        ForEach(store.messages) { message in
-                            MessageRow(
-                                message: message,
-                                canRegenerate: message.role == .assistant
-                                    && message.id == store.messages.last?.id
-                                    && !store.isStreaming,
-                                onRegenerate: { store.regenerateLast() }
-                            )
-                                .id(message.id)
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if store.messages.isEmpty {
+                            emptyState
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 70)
+                        } else {
+                            ForEach(store.messages) { message in
+                                MessageRow(
+                                    message: message,
+                                    canRegenerate: message.role == .assistant
+                                        && message.id == store.messages.last?.id
+                                        && !store.isStreaming,
+                                    onRegenerate: { store.regenerateLast() }
+                                )
+                                    .id(message.id)
+                            }
                         }
+                        if let notice = store.notice {
+                            Text(notice)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 4)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
                     }
-                    if let notice = store.notice {
-                        Text(notice)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 4)
-                    }
-                    Color.clear.frame(height: 1).id("bottom")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        GeometryReader { content in
+                            Color.clear.preference(
+                                key: BottomYPreferenceKey.self,
+                                value: content.frame(in: .named("scroll")).maxY
+                            )
+                        }
+                    )
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .onChange(of: store.revision) { _, _ in
-                withAnimation(.easeOut(duration: 0.12)) {
+                .coordinateSpace(name: "scroll")
+                .onPreferenceChange(BottomYPreferenceKey.self) { bottomY in
+                    let near = bottomY <= outer.size.height + 48
+                    // 流式输出会不断改变内容高度；只有用户自己滚动时才更新这个标记，
+                    // 否则会把“正在底部阅读”误判成“用户向上翻了”。
+                    if isUserScrollEvent || !store.isStreaming {
+                        if isNearBottom != near { isNearBottom = near }
+                    }
+                }
+                .onChange(of: store.revision) { _, _ in
+                    guard isNearBottom else { return }
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
+                .onChange(of: store.isStreaming) { _, streaming in
+                    guard streaming else { return }
+                    isNearBottom = true
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !isNearBottom {
+                        Button {
+                            isNearBottom = true
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo("bottom", anchor: .bottom)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.down")
+                                Text("回到底部")
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Color.white, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.line))
+                            .shadow(color: Color.black.opacity(0.10), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 8)
+                        .padding(.bottom, 8)
+                    }
+                }
             }
+        }
+    }
+
+    private var isUserScrollEvent: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .scrollWheel, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            return true
+        case .keyDown:
+            // Home / Page Up / End / Page Down / Up / Down
+            return [115, 116, 119, 121, 125, 126].contains(event.keyCode)
+        default:
+            return false
         }
     }
 
@@ -362,13 +435,21 @@ struct MessageRow: View {
                     }
                     .padding(.vertical, 4)
                 } else if !message.text.isEmpty {
-                    MarkdownText(text: message.text)
-                        .font(.system(size: 14))
-                        .foregroundStyle(message.isError ? Color.red : Theme.ink)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 10)
-                        .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
-                                    in: RoundedRectangle(cornerRadius: 14))
+                    Group {
+                        // 流式过程中先渲染纯文本，结束后再做 Markdown 解析，避免每个
+                        // token 都重新解析一次。 
+                        if message.isStreaming {
+                            Text(message.text).textSelection(.enabled)
+                        } else {
+                            MarkdownText(text: message.text)
+                        }
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(message.isError ? Color.red : Theme.ink)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
+                                in: RoundedRectangle(cornerRadius: 14))
                 }
                 if canRegenerate, let onRegenerate {
                     Button(action: onRegenerate) {

@@ -167,19 +167,36 @@ public final class ChatStore: ObservableObject {
     // MARK: - DeepSeek request
 
     private func consume(request: URLRequest, placeholderID: UUID, generation: Int) async {
+        var pendingContent = ""
+        var pendingReasoning = ""
+        var lastFlush = Date()
+
+        func flush() {
+            guard !pendingContent.isEmpty || !pendingReasoning.isEmpty else { return }
+            let content = pendingContent
+            let reasoning = pendingReasoning
+            pendingContent = ""
+            pendingReasoning = ""
+            lastFlush = Date()
+            guard let index = messages.firstIndex(where: { $0.id == placeholderID }) else { return }
+            if !reasoning.isEmpty { messages[index].reasoning += reasoning }
+            if !content.isEmpty { messages[index].text += content }
+            revision += 1
+        }
+
         do {
             for try await event in DeepSeekClient.stream(request: request) {
-                guard let index = messages.firstIndex(where: { $0.id == placeholderID }) else {
-                    continue
-                }
                 if let reasoning = event.reasoning, !reasoning.isEmpty {
-                    messages[index].reasoning += reasoning
+                    pendingReasoning += reasoning
                 }
                 if let content = event.content, !content.isEmpty {
-                    messages[index].text += content
+                    pendingContent += content
                 }
-                revision += 1
+                if Date().timeIntervalSince(lastFlush) >= 0.05 {
+                    flush()
+                }
             }
+            flush()
             if let index = messages.firstIndex(where: { $0.id == placeholderID }) {
                 if messages[index].text.isEmpty {
                     messages[index].text = Task.isCancelled ? "（已停止）" : "（模型没有返回内容）"
@@ -187,6 +204,7 @@ public final class ChatStore: ObservableObject {
                 messages[index].isStreaming = false
             }
         } catch {
+            flush()
             if let index = messages.firstIndex(where: { $0.id == placeholderID }) {
                 if Task.isCancelled {
                     if messages[index].text.isEmpty { messages[index].text = "（已停止）" }
