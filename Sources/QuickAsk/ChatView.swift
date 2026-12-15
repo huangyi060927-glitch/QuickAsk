@@ -1,0 +1,404 @@
+import SwiftUI
+
+struct ChatView: View {
+    @ObservedObject var controller: PanelController
+    @ObservedObject var store: ChatStore
+    @FocusState private var inputFocused: Bool
+
+    init(controller: PanelController) {
+        self.controller = controller
+        self._store = ObservedObject(wrappedValue: controller.store)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if !store.hasKey { keyBanner }
+            Divider().overlay(Theme.line)
+            messages
+            Divider().overlay(Theme.line)
+            composer
+        }
+        .background(Color.white)
+        .foregroundStyle(Theme.ink)
+        .preferredColorScheme(.light)
+        .frame(minWidth: 380, minHeight: 500)
+        .onAppear {
+            if controller.panelIsVisible { focusInput() }
+        }
+        .onChange(of: controller.panelIsVisible) { _, visible in
+            if visible { focusInput() }
+        }
+    }
+
+    private func focusInput() {
+        DispatchQueue.main.async {
+            inputFocused = true
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                .foregroundStyle(Theme.blue)
+                .font(.system(size: 18))
+            Text("随手问").font(.system(size: 16, weight: .semibold))
+            Text("QuickAsk").foregroundStyle(Theme.muted).font(.system(size: 12))
+            Spacer()
+            IconButton(systemName: "square.and.pencil", help: "新对话") {
+                store.newChat()
+            }
+            IconButton(systemName: "gearshape", help: "设置") {
+                controller.openSettings()
+            }
+            Button {
+                controller.pinned.toggle()
+            } label: {
+                Image(systemName: controller.pinned ? "pin.fill" : "pin")
+                    .foregroundStyle(controller.pinned ? Theme.blue : Theme.muted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help(controller.pinned ? "取消置顶" : "保持置顶")
+
+            Button {
+                controller.hide()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 26, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("关闭（⌥Space 可再次打开）")
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 52)
+    }
+
+    private var keyBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "key.fill")
+                .foregroundStyle(.orange)
+                .font(.system(size: 12))
+            Text("尚未配置 DeepSeek API Key")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.ink.opacity(0.8))
+            Spacer()
+            Button("去设置") { controller.openSettings() }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.blue)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.08))
+    }
+
+    // MARK: - Messages
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if store.messages.isEmpty {
+                        emptyState
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 70)
+                    } else {
+                        ForEach(store.messages) { message in
+                            MessageRow(message: message)
+                                .id(message.id)
+                        }
+                    }
+                    if let notice = store.notice {
+                        Text(notice)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 4)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: store.revision) { _, _ in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle().fill(Theme.blue.opacity(0.08)).frame(width: 64, height: 64)
+                Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Theme.blue)
+            }
+            Text("有什么可以帮你？").font(.system(size: 16, weight: .semibold))
+            Text("按 ⌥Space 随时唤起；截图和文字可以一起发送。")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+            Text("当前模型：\(store.settings.model)")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted.opacity(0.8))
+        }
+    }
+
+    // MARK: - Composer
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !store.attachments.isEmpty { attachmentStrip }
+
+            ZStack(alignment: .topLeading) {
+                if store.input.isEmpty {
+                    Text("输入问题…")
+                        .foregroundStyle(Theme.muted.opacity(0.8))
+                        .font(.system(size: 14))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $store.input)
+                    .font(.system(size: 14))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 8)
+                    .frame(height: 62)
+                    .focused($inputFocused)
+            }
+            .background(Color(white: 0.975), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
+
+            HStack(spacing: 10) {
+                Button {
+                    controller.capture()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "scissors")
+                        Text("截图")
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.blue)
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                    .background(Theme.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isStreaming)
+                .help("框选屏幕截图，可连续添加多张")
+
+                Text("⌘↩ 发送 · \(store.settings.model)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                if store.isStreaming {
+                    Button {
+                        store.stop()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("停止")
+                            Image(systemName: "stop.fill")
+                        }
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 88, height: 34)
+                        .background(Color.red.opacity(0.85), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("停止生成")
+                } else {
+                    Button {
+                        store.send()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("发送")
+                            Image(systemName: "arrow.up")
+                        }
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 88, height: 34)
+                        .background(store.canSend ? Theme.blue : Color.gray.opacity(0.4), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!store.canSend)
+                    .keyboardShortcut(.return, modifiers: .command)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+    }
+
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(store.attachments) { item in
+                    ZStack(alignment: .topTrailing) {
+                        Image(nsImage: item.image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 72, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+                        Button {
+                            store.removeAttachment(item.id)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 16, height: 16)
+                                .background(Color.black.opacity(0.65), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct IconButton: View {
+    let systemName: String
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(hover ? Theme.ink : Theme.muted)
+                .frame(width: 28, height: 28)
+                .background(hover ? Color.black.opacity(0.05) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help)
+    }
+}
+
+struct MessageRow: View {
+    let message: ChatMessage
+
+    var body: some View {
+        if message.role == .user {
+            userRow
+        } else {
+            assistantRow
+        }
+    }
+
+    private var userRow: some View {
+        HStack(alignment: .top) {
+            Spacer(minLength: 36)
+            VStack(alignment: .trailing, spacing: 8) {
+                if !message.images.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(message.images) { item in
+                                Image(nsImage: item.image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 110, height: 78)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 300)
+                }
+                if !message.text.isEmpty {
+                    Text(message.text)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+                        .background(Theme.blue, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    private var assistantRow: some View {
+        HStack(alignment: .top, spacing: 9) {
+            ZStack {
+                Circle().fill(Theme.blue.opacity(0.10)).frame(width: 24, height: 24)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.blue)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if !message.reasoning.isEmpty { reasoningView }
+                if message.text.isEmpty && message.isStreaming {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在思考…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .padding(.vertical, 4)
+                } else if !message.text.isEmpty {
+                    MarkdownText(text: message.text)
+                        .font(.system(size: 14))
+                        .foregroundStyle(message.isError ? Color.red : Theme.ink)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .background(message.isError ? Color.red.opacity(0.05) : Theme.assistantBubble,
+                                    in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var reasoningView: some View {
+        DisclosureGroup {
+            ScrollView {
+                Text(message.reasoning)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .frame(maxHeight: 140)
+        } label: {
+            Text(message.isStreaming && message.text.isEmpty ? "思考中…" : "思考过程")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+struct MarkdownText: View {
+    let text: String
+
+    var body: some View {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .full)
+        ) {
+            Text(attributed).textSelection(.enabled)
+        } else {
+            Text(text).textSelection(.enabled)
+        }
+    }
+}

@@ -1,0 +1,137 @@
+import AppKit
+import CoreGraphics
+import SwiftUI
+
+final class QuickAskPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        if let controller = delegate as? PanelController {
+            controller.handleEscape()
+        } else {
+            super.cancelOperation(sender)
+        }
+    }
+}
+
+@MainActor
+final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
+    let store: ChatStore
+    private let panel: QuickAskPanel
+
+    var onOpenSettings: (() -> Void)?
+    var onVisibilityChange: ((Bool) -> Void)?
+
+    @Published var pinned = true {
+        didSet { panel.level = pinned ? .floating : .normal }
+    }
+
+    @Published private(set) var panelIsVisible = false
+    private(set) var isCapturing = false
+
+    init(store: ChatStore) {
+        self.store = store
+        panel = QuickAskPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 620),
+                              styleMask: [.titled, .resizable, .closable, .fullSizeContentView],
+                              backing: .buffered,
+                              defer: false)
+        super.init()
+
+        panel.title = "QuickAsk · 随手问"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.minSize = NSSize(width: 380, height: 500)
+        panel.delegate = self
+        panel.appearance = NSAppearance(named: .aqua)
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            panel.standardWindowButton(button)?.isHidden = true
+        }
+
+        let host = NSHostingView(rootView: ChatView(controller: self))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.setContentSize(NSSize(width: 440, height: 620))
+
+        if !panel.setFrameUsingName("QuickAskPanel"), let screen = NSScreen.main?.visibleFrame {
+            panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - panel.frame.width - 28,
+                                               y: screen.midY + panel.frame.height / 2))
+        }
+        panel.setFrameAutosaveName("QuickAskPanel")
+    }
+
+    var isVisible: Bool { panelIsVisible }
+
+    func show() {
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if !panelIsVisible {
+            panelIsVisible = true
+            onVisibilityChange?(true)
+        }
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+        if panelIsVisible {
+            panelIsVisible = false
+            onVisibilityChange?(false)
+        }
+    }
+
+    func toggle() {
+        if panelIsVisible { hide() } else { show() }
+    }
+
+    func openSettings() {
+        onOpenSettings?()
+    }
+
+    /// Esc：正在生成时先停止生成，否则收起浮窗。
+    func handleEscape() {
+        if store.isStreaming {
+            store.stop()
+        } else {
+            hide()
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hide()
+        return false
+    }
+
+    /// 先隐藏浮窗，再调系统框选截图；成功后把图放回草稿。
+    func capture() {
+        guard !store.isStreaming else { return }
+        if !CGPreflightScreenCaptureAccess() {
+            let granted = CGRequestScreenCaptureAccess()
+            if !granted {
+                store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制，允许 QuickAsk 后重试（首次开启可能需要重启 App）。"
+                return
+            }
+        }
+
+        isCapturing = true
+        hide()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) { [weak self] in
+            guard let self else { return }
+            ScreenCapture.capture { data in
+                DispatchQueue.main.async {
+                    if let data {
+                        self.store.addAttachment(data)
+                    } else if !CGPreflightScreenCaptureAccess() {
+                        self.store.notice = "需要屏幕录制权限：打开 系统设置 → 隐私与安全性 → 屏幕录制，允许 QuickAsk 后重试。"
+                    }
+                    self.isCapturing = false
+                    self.show()
+                }
+            }
+        }
+    }
+}

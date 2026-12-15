@@ -1,0 +1,92 @@
+# QuickAsk（随手问）
+
+一个独立的 macOS 悬浮问答小工具：全局快捷键唤起、菜单栏常驻、可选悬浮球，直接在浮窗里与 DeepSeek 多轮对话，支持截图提问。
+
+这是从 Codex 插件 `QuickAsk` 拆分出来的独立 App，不再依赖 Codex 对话，也不再受 Codex 账号容量限制影响。原来的 Codex 插件仍保留在 `~/Documents/Codex/2026-12-14/w-x/outputs/QuickAsk/plugins/quickask`，两者互不干扰。
+
+## 已实现
+
+- `⌥Space` 全局快捷键：显示 / 收起浮窗（Carbon 注册，不需要辅助功能权限）
+- 菜单栏常驻图标：左键切换浮窗，右键打开菜单（设置、新对话、退出）
+- 悬浮球：默认显示，可拖动、可跨桌面显示；点击打开浮窗；设置里可关闭
+- 浮窗内直接对话：流式输出、Markdown 渲染、多轮追问
+- 截图提问：浮窗内点「截图」框选屏幕区域，可连续添加多张；发送时把图片作为 `image_url` 交给 DeepSeek（`deepseek-flash` 支持图片）
+- 模型选择：`deepseek-flash`（推荐，支持图片）/ `deepseek-v4-pro`（仅文本）
+- 深度思考开关：关闭时请求 `thinking: disabled`，开启时 `thinking: enabled` + `reasoning_effort: high`，思考过程可折叠查看
+- 置顶开关（默认置顶，跨 Space、全屏辅助显示）
+- `⌘↩` 发送；生成中可点「停止」，或按 `Esc` 先停止生成，再按 `Esc` 收起浮窗
+- 新建对话按钮；设置窗口（API Key、模型、Base URL、系统提示词、思考开关、悬浮球开关）
+
+## 构建与运行
+
+需要 macOS 14+ 和 Xcode Command Line Tools（Swift 5.9+）。
+
+```bash
+cd ~/Documents/deepseek-harness/修复codex
+./build.sh
+open dist/QuickAsk.app
+```
+
+`build.sh` 会执行 `swift build -c release`，然后把二进制、`Info.plist`、`PkgInfo` 组装成 `dist/QuickAsk.app`，并做 ad-hoc 签名。
+
+开发时也可以直接跑：
+
+```bash
+swift build
+.build/debug/QuickAsk --open        # 直接打开浮窗
+.build/debug/QuickAsk --settings    # 直接打开设置
+```
+
+## 第一次使用
+
+1. 启动 `dist/QuickAsk.app`。菜单栏会出现对话框图标，屏幕右侧会出现蓝色悬浮球。
+2. 打开设置：右键菜单栏图标 →「设置…」，或在浮窗里点齿轮。
+3. 填入 DeepSeek API Key，点「保存 Key」。Key 从 <https://platform.deepseek.com/api_keys> 获取。
+4. 截图提问时，首次使用需要允许 QuickAsk 的屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。首次授权后如果截图仍失败，重启一次 App。
+5. 按 `⌥Space` 唤起浮窗，输入问题，`⌘↩` 发送。
+
+## 数据与存储
+
+- API Key：`~/Library/Application Support/QuickAsk/api_key`，文件权限 `0600`。
+  （开发阶段暂时用文件存储；等有稳定的 Developer ID 签名后再换成 Keychain，避免每次 ad-hoc 重新签名后 Keychain 弹授权框。）
+- 设置：`UserDefaults`（bundle id `com.quickask.app`）。
+- 截图：系统临时目录 `QuickAsk-<uuid>/selection.png`，读完后删除。
+- 对话历史：仅当前进程内存，退出 App 后清空（后续可加本地持久化）。
+- API Key 只发送给 DeepSeek 的 `https://api.deepseek.com`；请求直接由本机发出，不经过第三方服务器。
+
+## DeepSeek 接口说明
+
+- 接口：`POST {baseURL}/chat/completions`，SSE 流式。
+- 默认 Base URL：`https://api.deepseek.com`。
+- 模型：`deepseek-flash`（当前 V4.1-Flash-1214，支持 JPEG/PNG/GIF/WebP 图片输入）、`deepseek-v4-pro`。
+- 截图走 `image_url` 的 base64 data URL（OpenAI 兼容格式）。
+- 若使用自定义模型名或代理地址，可在设置里修改 Base URL；模型名目前在 Picker 中固定为上面两个，需要其他模型时可改 `SettingsView.swift` 的 Picker。
+
+## 已知限制 / 后续可做
+
+- 全局快捷键暂固定为 `⌥Space`，还没有做成可配置
+- 对话历史不持久化
+- 没有 App 图标（`Info.plist` 里没有 `CFBundleIconFile`）
+- 未签名/未公证，仅适合本机使用；正式分发需要 Developer ID
+- 没有开机自启（`SMAppService`）
+- 没有把问题再次发送到 Codex 对话的按钮
+- 没有文本选中后弹出工具栏、OCR、网页搜索、文件上传等豆包里的高级能力
+
+## 目录结构
+
+```text
+Sources/QuickAsk/
+├── main.swift             # NSApplication 启动
+├── AppDelegate.swift      # 菜单栏、快捷键、菜单、设置窗、悬浮球生命周期
+├── PanelController.swift  # 浮窗面板、截图流程
+├── ChatView.swift         # 浮窗 UI（消息、输入、附件）
+├── SettingsView.swift     # 设置 UI
+├── ChatStore.swift        # 多轮会话、流式消费、请求构建
+├── DeepSeekClient.swift   # DeepSeek SSE 客户端
+├── HotKey.swift           # Carbon 全局快捷键
+├── FloatingBall.swift     # 悬浮球
+├── ScreenCapture.swift    # 调用系统 screencapture
+├── APIKeyStore.swift      # API Key 文件存储
+├── Models.swift           # ChatMessage / Attachment / AppSettings
+└── Theme.swift            # 颜色
+```
