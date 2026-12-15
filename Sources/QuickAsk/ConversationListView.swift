@@ -26,7 +26,7 @@ struct ConversationListView: View {
                 } label: {
                     Label("新对话", systemImage: "plus")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.blue)
+                        .foregroundStyle(Theme.accent)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("新建对话")
@@ -99,7 +99,7 @@ struct ConversationListView: View {
                 Button("完成") { commitRename(conversation.id) }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
                     .padding(.trailing, 4)
             } else {
                 Button {
@@ -163,7 +163,7 @@ struct ConversationListView: View {
             }
         }
         .padding(.horizontal, 4)
-        .background(isActive ? Theme.blue.opacity(0.09) : Color.clear,
+        .background(isActive ? Theme.accent.opacity(0.10) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8))
     }
 

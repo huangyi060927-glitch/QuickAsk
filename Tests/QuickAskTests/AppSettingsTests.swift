@@ -16,6 +16,7 @@ import Testing
         #expect(settings.contextBudgetTokens == 64_000)
         #expect(settings.hotKey == .defaultToggle)
         #expect(settings.captureHotKey == .defaultCapture)
+        #expect(settings.appearance == .system)
     }
 
     @Test func roundTrip() throws {

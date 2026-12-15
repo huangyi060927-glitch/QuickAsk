@@ -36,6 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .removeDuplicates()
             .sink { [weak self] _ in self?.registerHotKeys() }
             .store(in: &cancellables)
+        store.$settings
+            .map(\.appearance)
+            .removeDuplicates()
+            .sink { [weak self] appearance in
+                self?.settingsWindow?.appearance = appearance.nsAppearance
+            }
+            .store(in: &cancellables)
 
         if store.settings.showFloatingBall { showBall() }
         store.$settings
@@ -250,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                   defer: false)
             window.title = "QuickAsk 设置"
             window.contentView = hosting
+            window.appearance = store.settings.appearance.nsAppearance
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window

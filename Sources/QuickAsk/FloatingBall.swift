@@ -85,7 +85,13 @@ final class BallView: NSView {
                                   accessibilityDescription: "QuickAsk")
         imageView.contentTintColor = .white
         imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.setAccessibilityElement(false)
         addSubview(imageView)
+        toolTip = "打开随手问"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("打开随手问")
+        setAccessibilityHelp("点击打开或收起浮窗")
     }
 
     required init?(coder: NSCoder) {
@@ -126,5 +132,10 @@ final class BallView: NSView {
         startMouse = nil
         startOrigin = nil
         moved = false
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
     }
 }

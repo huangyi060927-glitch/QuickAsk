@@ -26,7 +26,7 @@ struct HotKeyRecorder: View {
                 .background(Color(nsColor: .controlBackgroundColor),
                             in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(recording ? Theme.blue : Theme.line))
+                    .strokeBorder(recording ? Theme.accent : Theme.line))
                 .accessibilityLabel("\(title)：\(config.display)")
             Button(recording ? "按键中…" : "录制") {
                 toggleRecording()

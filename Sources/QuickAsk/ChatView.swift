@@ -16,6 +16,7 @@ struct ChatView: View {
     @ObservedObject var controller: PanelController
     @ObservedObject var store: ChatStore
     @FocusState private var inputFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isNearBottom = true
     @State private var showConversationList = false
     @State private var isDropTargeted = false
@@ -35,9 +36,9 @@ struct ChatView: View {
             Divider().overlay(Theme.line)
             composer
         }
-        .background(Color.white)
+        .background(Theme.panelBackground)
         .foregroundStyle(Theme.ink)
-        .preferredColorScheme(.light)
+        .preferredColorScheme(store.settings.appearance.colorScheme)
         .frame(minWidth: 380, minHeight: 500)
         .onAppear {
             if controller.panelIsVisible { focusInput() }
@@ -57,7 +58,7 @@ struct ChatView: View {
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Theme.blue, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6]))
                     .padding(6)
                     .allowsHitTesting(false)
             }
@@ -79,7 +80,7 @@ struct ChatView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                        .foregroundStyle(Theme.blue)
+                        .foregroundStyle(Theme.accent)
                         .font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 0) {
                         Text("随手问")
@@ -115,11 +116,12 @@ struct ChatView: View {
                 controller.pinned.toggle()
             } label: {
                 Image(systemName: controller.pinned ? "pin.fill" : "pin")
-                    .foregroundStyle(controller.pinned ? Theme.blue : Theme.muted)
+                    .foregroundStyle(controller.pinned ? Theme.accent : Theme.muted)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .help(controller.pinned ? "取消置顶" : "保持置顶")
+            .accessibilityLabel(controller.pinned ? "取消置顶" : "保持置顶")
 
             Button {
                 controller.hide()
@@ -131,6 +133,7 @@ struct ChatView: View {
             }
             .buttonStyle(.plain)
             .help("关闭（\(store.settings.hotKey.display) 可再次打开）")
+            .accessibilityLabel("关闭浮窗")
         }
         .padding(.horizontal, 18)
         .frame(height: 52)
@@ -141,6 +144,7 @@ struct ChatView: View {
             Image(systemName: "key.fill")
                 .foregroundStyle(.orange)
                 .font(.system(size: 12))
+                .accessibilityHidden(true)
             Text("尚未配置 \(store.settings.activeProvider.name) 的 API Key")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.ink.opacity(0.8))
@@ -148,7 +152,8 @@ struct ChatView: View {
             Button("去设置") { controller.openSettings() }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.blue)
+                .foregroundStyle(Theme.accent)
+                .accessibilityLabel("去设置配置 API Key")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -224,8 +229,12 @@ struct ChatView: View {
                     if !isNearBottom {
                         Button {
                             isNearBottom = true
-                            withAnimation(.easeOut(duration: 0.15)) {
+                            if reduceMotion {
                                 proxy.scrollTo("bottom", anchor: .bottom)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    proxy.scrollTo("bottom", anchor: .bottom)
+                                }
                             }
                         } label: {
                             HStack(spacing: 5) {
@@ -236,11 +245,12 @@ struct ChatView: View {
                             .foregroundStyle(Theme.ink)
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(Color.white, in: Capsule())
+                            .background(Theme.panelBackground, in: Capsule())
                             .overlay(Capsule().strokeBorder(Theme.line))
                             .shadow(color: Color.black.opacity(0.10), radius: 6, y: 2)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("回到底部")
                         .padding(.trailing, 8)
                         .padding(.bottom, 8)
                     }
@@ -256,6 +266,7 @@ struct ChatView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.orange)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.system(size: 12))
                 .foregroundStyle(.orange)
@@ -267,7 +278,7 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.blue)
+                .foregroundStyle(Theme.accent)
                 .accessibilityLabel("打开系统设置的屏幕录制权限页面")
             }
         }
@@ -292,10 +303,11 @@ struct ChatView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             ZStack {
-                Circle().fill(Theme.blue.opacity(0.08)).frame(width: 64, height: 64)
+                Circle().fill(Theme.accent.opacity(0.08)).frame(width: 64, height: 64)
                 Image(systemName: "bubble.left.and.text.bubble.right.fill")
                     .font(.system(size: 26))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
             }
             Text("有什么可以帮你？").font(.system(size: 16, weight: .semibold))
             Text("按 \(store.settings.hotKey.display) 随时唤起；截图和文字可以一起发送。")
@@ -310,10 +322,11 @@ struct ChatView: View {
     private var onboardingState: some View {
         VStack(spacing: 16) {
             ZStack {
-                Circle().fill(Theme.blue.opacity(0.08)).frame(width: 64, height: 64)
+                Circle().fill(Theme.accent.opacity(0.08)).frame(width: 64, height: 64)
                 Image(systemName: "bubble.left.and.text.bubble.right.fill")
                     .font(.system(size: 26))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
             }
             Text("欢迎使用随手问").font(.system(size: 17, weight: .semibold))
             Text("按 \(store.settings.hotKey.display) 随时唤起；截图和文字可以一起提问。")
@@ -344,7 +357,7 @@ struct ChatView: View {
                 )
             }
             .padding(14)
-            .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 12))
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
 
             Text("发送的提问和截图会交给当前配置的模型服务处理，请避免上传敏感信息。")
                 .font(.system(size: 11))
@@ -401,6 +414,7 @@ struct ChatView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
                 TextEditor(text: $store.input)
                     .font(.system(size: 14))
@@ -413,8 +427,9 @@ struct ChatView: View {
                     .onPasteCommand(of: [UTType.image]) { providers in
                         store.addImages(from: providers)
                     }
+                    .accessibilityLabel("输入问题")
             }
-            .background(Color(white: 0.975), in: RoundedRectangle(cornerRadius: 12))
+            .background(Theme.composerBackground, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
 
             HStack(spacing: 10) {
@@ -434,15 +449,17 @@ struct ChatView: View {
                             .font(.system(size: 8, weight: .semibold))
                     }
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 11)
                     .frame(height: 32)
-                    .background(Theme.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                    .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .disabled(store.isStreaming || !store.settings.activeModelSupportsImages)
+                .accessibilityLabel("截图")
+                .accessibilityHint("选择区域、窗口或整屏截图")
                 .help(store.settings.activeModelSupportsImages
                       ? "截图模式（\(store.settings.captureHotKey.display) 直接区域截图）；可连续添加多张"
                       : "当前模型不支持图片输入，请先在设置中切换模型或打开“支持图片输入”")
@@ -469,6 +486,7 @@ struct ChatView: View {
                     }
                     .buttonStyle(.plain)
                     .help("停止生成")
+                    .accessibilityLabel("停止生成")
                 } else {
                     Button {
                         store.send()
@@ -485,13 +503,16 @@ struct ChatView: View {
                     .buttonStyle(.plain)
                     .disabled(!store.canSend)
                     .keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityLabel("发送消息")
                 }
             }
 
             contextStatus
 
             HStack(spacing: 5) {
-                Image(systemName: "lock").font(.system(size: 9))
+                Image(systemName: "lock")
+                    .font(.system(size: 9))
+                    .accessibilityHidden(true)
                 Text("草稿仅保存在本机；发送后提问和截图会交给当前配置的模型服务处理")
                     .font(.system(size: 10))
             }
@@ -510,6 +531,7 @@ struct ChatView: View {
             Image(systemName: overBudget ? "exclamationmark.triangle" : "chart.bar.xaxis")
                 .font(.system(size: 9))
                 .foregroundStyle(overBudget ? Color.orange : Theme.muted)
+                .accessibilityHidden(true)
             Text("上下文约 \(Self.compactTokenCount(estimate)) / \(Self.compactTokenCount(budget)) tokens")
                 .foregroundStyle(overBudget ? Color.orange : Theme.muted)
             if store.conversationTokenUsage > 0 {
@@ -596,7 +618,7 @@ private struct OnboardingStepRow: View {
                     Button(buttonTitle, action: buttonAction)
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.blue)
+                        .foregroundStyle(Theme.accent)
                         .padding(.top, 2)
                 }
             }
@@ -617,12 +639,13 @@ struct IconButton: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(hover ? Theme.ink : Theme.muted)
                 .frame(width: 28, height: 28)
-                .background(hover ? Color.black.opacity(0.05) : Color.clear,
+                .background(hover ? Color.primary.opacity(0.06) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -677,9 +700,11 @@ struct MessageRow: View {
                         .font(.system(size: 14))
                         .foregroundStyle(.white)
                         .textSelection(.enabled)
+                        .accessibilityLabel("你的消息")
+                        .accessibilityValue(message.text)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 9)
-                        .background(Theme.blue, in: RoundedRectangle(cornerRadius: 14))
+                        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
         }
@@ -688,10 +713,11 @@ struct MessageRow: View {
     private var assistantRow: some View {
         HStack(alignment: .top, spacing: 9) {
             ZStack {
-                Circle().fill(Theme.blue.opacity(0.10)).frame(width: 24, height: 24)
+                Circle().fill(Theme.accent.opacity(0.12)).frame(width: 24, height: 24)
                 Image(systemName: "sparkles")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !message.reasoning.isEmpty { reasoningView }
@@ -741,7 +767,7 @@ struct MessageRow: View {
                                 .foregroundStyle(Theme.muted)
                                 .padding(.horizontal, 7)
                                 .frame(height: 24)
-                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
                             }
                             .buttonStyle(.plain)
                             .help("复制这条回答")
@@ -754,13 +780,14 @@ struct MessageRow: View {
                                     Text(message.isError ? "重试" : "重新生成")
                                 }
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(message.isError ? Theme.blue : Theme.muted)
+                                .foregroundStyle(message.isError ? Theme.accent : Theme.muted)
                                 .padding(.horizontal, 9)
                                 .frame(height: 24)
-                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
                             }
                             .buttonStyle(.plain)
                             .help("重新请求上一条问题")
+                            .accessibilityLabel(message.isError ? "重试回答" : "重新生成回答")
                         }
                         Spacer(minLength: 0)
                     }
@@ -789,7 +816,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Color.black.opacity(0.03), in: RoundedRectangle(cornerRadius: 9))
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func usageText(_ usage: TokenUsage) -> String {

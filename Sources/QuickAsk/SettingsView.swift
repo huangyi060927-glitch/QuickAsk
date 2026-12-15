@@ -26,6 +26,8 @@ struct SettingsView: View {
                 Divider()
                 modelCapabilitiesSection
                 Divider()
+                appearanceSection
+                Divider()
                 systemPromptSection
                 Divider()
                 historySection
@@ -40,6 +42,8 @@ struct SettingsView: View {
             .padding(20)
         }
         .frame(width: 520, height: 680)
+        .background(Theme.panelBackground)
+        .preferredColorScheme(store.settings.appearance.colorScheme)
         .confirmationDialog("清除全部聊天记录？", isPresented: $showClearHistoryConfirm) {
             Button("清除", role: .destructive) {
                 store.clearAllHistory()
@@ -154,7 +158,7 @@ struct SettingsView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.accent)
                 }
                 Text("Key 保存在 macOS 登录钥匙串中，按服务分开存储，仅用于直连当前配置的服务。")
                     .font(.system(size: 11))
@@ -248,6 +252,8 @@ struct SettingsView: View {
                     Text("\(store.settings.contextBudgetTokens.formatted()) tokens")
                         .frame(width: 110, alignment: .leading)
                 }
+                .accessibilityLabel("上下文预算")
+                .accessibilityValue("\(store.settings.contextBudgetTokens) tokens")
             }
             Text("发送前按本地估算保留 system prompt 和最近的对话，超出预算的较早消息不会发送；实际 token 以 API 返回的 usage 为准。")
                 .font(.system(size: 11))
@@ -270,6 +276,29 @@ struct SettingsView: View {
 
     // MARK: - System prompt
 
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("外观")
+                .font(.system(size: 15, weight: .semibold))
+            HStack {
+                Text("主题")
+                    .frame(width: 76, alignment: .leading)
+                Picker("", selection: $store.settings.appearance) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 260)
+                .accessibilityLabel("外观主题")
+            }
+            Text("“跟随系统”会随 macOS 的浅色/深色外观切换。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var systemPromptSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("系统提示词")
@@ -277,7 +306,7 @@ struct SettingsView: View {
             TextEditor(text: $store.settings.systemPrompt)
                 .font(.system(size: 13))
                 .frame(height: 110)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.black.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
                 .accessibilityLabel("系统提示词")
         }
     }
@@ -411,12 +440,13 @@ struct SettingsView: View {
     }
 
     private func saveKey() {
+        let hasInput = !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let ok = store.saveAPIKey(apiKey)
         saveFailed = !ok
         if !ok {
             savedMessage = "保存失败"
         } else {
-            savedMessage = store.hasKey ? "已保存" : "已清空"
+            savedMessage = hasInput ? "已保存" : "已清空"
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             savedMessage = nil

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QuickAskCore
 import CoreGraphics
 import SwiftUI
@@ -30,6 +31,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     @Published private(set) var panelIsVisible = false
     private(set) var isCapturing = false
+    private var cancellables = Set<AnyCancellable>()
 
     init(store: ChatStore) {
         self.store = store
@@ -49,7 +51,6 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.minSize = NSSize(width: 380, height: 500)
         panel.delegate = self
-        panel.appearance = NSAppearance(named: .aqua)
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             panel.standardWindowButton(button)?.isHidden = true
         }
@@ -64,6 +65,14 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
                                                y: screen.midY + panel.frame.height / 2))
         }
         panel.setFrameAutosaveName("QuickAskPanel")
+
+        store.$settings
+            .map(\.appearance)
+            .removeDuplicates()
+            .sink { [weak self] appearance in
+                self?.panel.appearance = appearance.nsAppearance
+            }
+            .store(in: &cancellables)
     }
 
     var isVisible: Bool { panelIsVisible }

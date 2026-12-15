@@ -209,6 +209,22 @@ public enum ProviderKind: String, Codable, Sendable {
     }
 }
 
+public enum AppearanceMode: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+}
+
 public struct ProviderCapabilities: Codable, Equatable, Sendable {
     public var supportsImages: Bool
     public var supportsReasoning: Bool
@@ -421,6 +437,7 @@ public struct AppSettings: Codable, Equatable {
         case contextBudgetTokens
         case hotKey
         case captureHotKey
+        case appearance
     }
 
     public private(set) var providers: [ProviderProfile]
@@ -433,6 +450,7 @@ public struct AppSettings: Codable, Equatable {
     public var contextBudgetTokens: Int
     public var hotKey: HotKeyConfig
     public var captureHotKey: HotKeyConfig
+    public var appearance: AppearanceMode
 
     public init(baseURL: String = "https://api.deepseek.com",
                 model: String = "deepseek-flash",
@@ -445,7 +463,8 @@ public struct AppSettings: Codable, Equatable {
                 hotKey: HotKeyConfig = .defaultToggle,
                 captureHotKey: HotKeyConfig = .defaultCapture,
                 providers: [ProviderProfile]? = nil,
-                activeProviderID: String? = nil) {
+                activeProviderID: String? = nil,
+                appearance: AppearanceMode = .system) {
         if let providers, !providers.isEmpty {
             self.providers = providers
             self.activeProviderID = activeProviderID ?? providers[0].id
@@ -462,6 +481,7 @@ public struct AppSettings: Codable, Equatable {
         self.contextBudgetTokens = contextBudgetTokens
         self.hotKey = hotKey
         self.captureHotKey = captureHotKey
+        self.appearance = appearance
     }
 
     public var activeProvider: ProviderProfile {
@@ -570,6 +590,7 @@ public struct AppSettings: Codable, Equatable {
         contextBudgetTokens = try container.decodeIfPresent(Int.self, forKey: .contextBudgetTokens) ?? 64_000
         hotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .hotKey) ?? .defaultToggle
         captureHotKey = try container.decodeIfPresent(HotKeyConfig.self, forKey: .captureHotKey) ?? .defaultCapture
+        appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -587,5 +608,6 @@ public struct AppSettings: Codable, Equatable {
         try container.encode(contextBudgetTokens, forKey: .contextBudgetTokens)
         try container.encode(hotKey, forKey: .hotKey)
         try container.encode(captureHotKey, forKey: .captureHotKey)
+        try container.encode(appearance, forKey: .appearance)
     }
 }

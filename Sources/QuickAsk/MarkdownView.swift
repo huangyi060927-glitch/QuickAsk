@@ -30,7 +30,7 @@ struct MarkdownText: View {
         case .blockquote(let text):
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(Theme.blue.opacity(0.35))
+                    .fill(Theme.accent.opacity(0.35))
                     .frame(width: 3)
                 InlineMarkdownText(markdown: text, font: .system(size: 13))
                     .foregroundStyle(Theme.muted)
