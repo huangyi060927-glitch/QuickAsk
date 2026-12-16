@@ -28,18 +28,25 @@ fi
 
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # 本机若存在自签名 Code Signing 证书 "QuickAsk Dev"，就用它固定 App 身份；
 # 否则回退到 ad-hoc 签名（CI 或没有证书的机器）。
+# 也可以用 QUICKASK_SIGN_IDENTITY=- 显式强制 ad-hoc 签名（发布流水线使用）。
 SIGN_IDENTITY="${QUICKASK_SIGN_IDENTITY:-QuickAsk Dev}"
-if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_IDENTITY\""; then
+if [ "$SIGN_IDENTITY" = "-" ]; then
+  codesign --force --sign - --identifier com.quickask.app "$APP"
+  echo "Signed ad-hoc"
+elif security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_IDENTITY\""; then
   codesign --force --sign "$SIGN_IDENTITY" --identifier com.quickask.app "$APP"
   echo "Signed with identity: $SIGN_IDENTITY"
 else
   echo "warning: signing identity '$SIGN_IDENTITY' not found; falling back to ad-hoc"
   codesign --force --sign - --identifier com.quickask.app "$APP"
 fi
+
+codesign --verify --deep --strict --verbose=2 "$APP"
 
 echo "Built: $(pwd)/$APP"
 echo "Run:   open \"$(pwd)/$APP\""

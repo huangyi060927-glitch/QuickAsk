@@ -2,6 +2,21 @@
 
 一个独立的 macOS 悬浮问答小工具：全局快捷键唤起、菜单栏常驻、可选悬浮球，直接在浮窗里与 DeepSeek 或其它 OpenAI 兼容服务多轮对话，支持截图提问、会话持久化、Markdown 渲染和深色模式。
 
+## 下载安装
+
+从 [GitHub Releases](https://github.com/huangyi060927-glitch/QuickAsk/releases/latest) 下载最新版本：
+
+- `QuickAsk-<版本>-universal.dmg`（推荐）：打开后把 QuickAsk 拖入“应用程序”。
+- `QuickAsk-<版本>-universal.zip`：解压后把 QuickAsk 拖入“应用程序”。
+
+首次打开：
+
+1. 发布版使用 **ad-hoc 签名，未经过 Apple 公证**。若提示“无法验证开发者”或“已损坏，无法打开”，在“应用程序”中右键该 App（可能显示为“随手问”或 QuickAsk）→“打开”，或在 系统设置 → 隐私与安全性 中点击“仍要打开”，或执行 `xattr -cr /Applications/QuickAsk.app`。
+2. 第一次点「截图」时，允许 **随手问** 的屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制，macOS 26+ 可能显示为“屏幕与系统音频录制”）；首次授权后如果仍然失败，重启一次 App。
+3. 打开设置，填入自己的模型服务 API Key（默认 DeepSeek，也可以添加 OpenAI 兼容服务）。
+
+完整的安装、权限、数据位置、更新与卸载说明见 [README-mac.txt](README-mac.txt)。
+
 ## 已实现
 
 - 可配置全局快捷键：默认 `⌥Space` 显示 / 收起浮窗、`⌥⇧Space` 直接截图；设置页可录制新组合、恢复默认，冲突会明确提示（Carbon 注册，不需要辅助功能权限）
@@ -75,13 +90,11 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 
 源图由 `scripts/make-icon.swift` 用 AppKit 绘制：蓝色圆角底 + 白色气泡 + “问”。
 
-## 本地签名
+## 签名与发布
 
-本机登录钥匙串里已创建 `QuickAsk Dev` 自签名 Code Signing 证书，`build.sh` 会自动使用它；没有该证书的机器（例如 CI）会回退为 ad-hoc 签名。
-
-- 使用固定签名身份后，App 的 designated requirement 不再随每次编译变化，屏幕录制授权、后续的 Keychain 授权可以复用。
-- 证书只用于本机开发，不用于对外分发；对外分发需要 Developer ID 和 notarization。
-- 如果换一台 Mac 想重新配置：在 Keychain Access 的 Certificate Assistant 中创建自签名 Code Signing 证书，命名为 `QuickAsk Dev`；不想配置也可以直接构建，脚本会回退 ad-hoc。
+- 本机开发：如果登录钥匙串里有 `QuickAsk Dev` 自签名 Code Signing 证书，`build.sh` 会自动使用它；没有则回退为 ad-hoc。固定身份可让重复构建后 TCC / Keychain 授权复用。换一台 Mac 可在 Keychain Access 的 Certificate Assistant 中创建同名自签名证书。
+- 公开发布：`.github/workflows/release.yml` 在推送 `v*` tag 时构建，显式设置 `QUICKASK_SIGN_IDENTITY=-` 使用 **ad-hoc 签名**，并校验签名与 Universal 架构。发布包没有 Developer ID、未公证，首次打开需要按上节手动放行；ad-hoc 身份升级后可能需要重新确认屏幕录制权限。
+- 要消除 Gatekeeper 提示以及更新后的重新授权问题，需要 Apple Developer Program 的 Developer ID 签名并公证（见路线图 P3）。
 
 ## 第一次使用
 
@@ -126,7 +139,7 @@ App 图标由 [scripts/make-icon.sh](scripts/make-icon.sh) 生成：
 
 详细的不足分析和分阶段改进路线见 [ROADMAP.md](ROADMAP.md)。
 
-- 使用本地自签名证书，未公证；仅适合本机使用，正式分发需要 Developer ID 和公证
+- 公开下载版使用 ad-hoc 签名、未公证；首次打开需要手动放行，升级后可能需要重新确认屏幕录制权限（彻底解决需要 Developer ID + 公证）
 - 没有开机自启（`SMAppService`）
 - 没有把问题再次发送到 Codex 对话的按钮
 - 没有文本选中后弹出工具栏、OCR、语音输入、网页搜索、文件上传、云同步、LaTeX 等豆包里的高级能力
@@ -168,4 +181,11 @@ Tests/QuickAskTests/         # 核心逻辑、懒加载、事件回归与启动�
 Resources/AppIcon.icns       # App 图标
 scripts/make-icon.*          # 图标生成脚本
 .github/workflows/ci.yml     # GitHub Actions
+.github/workflows/release.yml # v* tag 自动发布
+LICENSE                      # MIT 许可证
+README-mac.txt               # 发布版安装、权限与数据说明
 ```
+
+## 许可证
+
+本项目使用 [MIT License](LICENSE) 发布。

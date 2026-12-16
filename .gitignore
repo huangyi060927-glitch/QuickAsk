@@ -2,3 +2,6 @@
 dist/
 .DS_Store
 *.xcuserstate
+release-assets/
+staging-dmg/
+release-notes.md
